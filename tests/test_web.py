@@ -8,10 +8,10 @@ network needed. Image fixtures are synthetic (tests.test_track_c_quality).
 Covers the issue's matrix: health 200; analyze returns quality + diagnosis
 + decision; a bad file returns 415; an oversize file returns 413 — plus the
 edge cases from the checklist (empty file, corrupt jpg, tiny 50x50, PNG with
-alpha, two uploads in a row, filename traversal, decompression-bomb header)
-and the DocuLens parity anchors served in the page (topbar, theme button,
-dropzone, chat view, sidebar list, footer, privacy dialog, toasts) with the
-security/privacy headers. Two regression tests pin bugs found in QA:
+alpha, two uploads in a row, filename traversal, decompression-bomb header),
+the dashboard structure served in the page (intake, worklist, run summary,
+agent chain, theme button, footer, privacy dialog), the run summary and the
+audit chain endpoints, and the security/privacy headers. Two regression tests pin bugs found in QA:
   * /api/info returned 500 (KeyError) when agents were not loaded -> 503.
   * An image whose header declares huge dimensions crashed analyze with an
     uncaught PIL DecompressionBombError -> 413.
@@ -97,19 +97,20 @@ class WebAppTest(unittest.TestCase):
         return self.client.post("/api/analyze", files={"file": (name, data, ctype)})
 
     def test_analyze_includes_a3_contour_field(self):
-             # Issue #75: the A3 block must carry the segmentation contour through
-             # to the client — a polygon of [x, y] points in [0, 1] (<= 64), or
-             # None when there is no usable mask. Never absent, never fabricated.
-             resp = self.analyze("lesion.jpg", _jpeg_bytes(self.img))
-             self.assertEqual(resp.status_code, 200)
-             features = resp.json()["agents"]["A3_lesion"]["features"]
-             self.assertIn("contour", features)
-             contour = features["contour"]
-             if contour is not None:
-                          self.assertLessEqual(len(contour), 64)
-                          for x, y in contour:
-                                           self.assertTrue(0.0 <= x <= 1.0 and 0.0 <= y <= 1.0)
- # -- basics -------------------------------------------------------------
+        # Issue #75: the A3 block carries the segmentation contour to the client:
+        # a polygon of [x, y] points in [0, 1] (<= 64), or None when there is no
+        # usable mask. Never absent, never fabricated.
+        resp = self.analyze("lesion.jpg", _jpeg_bytes(self.img))
+        self.assertEqual(resp.status_code, 200)
+        features = resp.json()["agents"]["A3_lesion"]["features"]
+        self.assertIn("contour", features)
+        contour = features["contour"]
+        if contour is not None:
+            self.assertLessEqual(len(contour), 64)
+            for x, y in contour:
+                self.assertTrue(0.0 <= x <= 1.0 and 0.0 <= y <= 1.0)
+
+    # -- basics -------------------------------------------------------------
     def test_health_200(self):
         r = self.client.get("/api/health")
         self.assertEqual(r.status_code, 200)
@@ -290,6 +291,26 @@ class WebAppTest(unittest.TestCase):
 
     def test_run_summary_empty_file_400(self):
         self.assertEqual(self.summary("").status_code, 400)
+
+    # -- audit chain -------------------------------------------------------------
+    def test_analyze_appends_to_audit_chain_and_verifies(self):
+        from dermaguard.audit import AuditChain, system_fingerprint
+
+        server.STATE["audit"] = AuditChain(None, system_fingerprint(["fake-sha"]))
+        first = self.analyze("a.jpg", _jpeg_bytes(self.img)).json()["audit"]
+        second = self.analyze("b.jpg", _jpeg_bytes(self.img)).json()["audit"]
+        self.assertEqual(second["prev"], first["hash"])
+        self.assertEqual(second["seq"], 1)
+        a = self.client.get("/api/audit").json()
+        self.assertTrue(a["enabled"] and a["ok"])
+        self.assertEqual(a["n"], 2)
+        server.STATE["audit"].entries[0]["decision"] = "AUTO_TRIAGE" if first["decision"] != "AUTO_TRIAGE" else "REFER"
+        self.assertFalse(self.client.get("/api/audit").json()["ok"])
+
+    def test_audit_disabled_without_chain(self):
+        server.STATE.pop("audit", None)
+        self.assertIsNone(self.analyze("a.jpg", _jpeg_bytes(self.img)).json()["audit"])
+        self.assertEqual(self.client.get("/api/audit").json(), {"enabled": False})
 
 if __name__ == "__main__":
     unittest.main()

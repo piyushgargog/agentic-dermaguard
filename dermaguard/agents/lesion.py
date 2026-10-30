@@ -147,12 +147,18 @@ def segment_lesion(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, dict]:
         sizes = ndi.sum_labels(mask, labels, index=range(1, n + 1))
         order = np.argsort(-sizes)
         rim = _rim_mask(fov)
+        rejected_touch = 0.0
         for idx in order:
             comp = labels == idx + 1
             perim = comp & ~ndi.binary_erosion(comp)
             touches = float((perim & rim).sum()) / max(float(perim.sum()), 1.0)
             if touches < 0.5:                      # not mostly border: take it
-                return ndi.binary_fill_holes(comp) & fov, touches
+                # A larger rim-dominated component was rejected above: it was
+                # very likely the lesion running off-frame, so propagate its
+                # border contact — the chosen fragment must not be scored as
+                # if it were the whole lesion.
+                return ndi.binary_fill_holes(comp) & fov, max(touches, rejected_touch)
+            rejected_touch = max(rejected_touch, touches)
         largest = labels == order[0] + 1           # everything touches: largest
         perim = largest & ~ndi.binary_erosion(largest)
         touches = float((perim & rim).sum()) / max(float(perim.sum()), 1.0)
@@ -187,14 +193,22 @@ def mask_features(rgb: np.ndarray, mask: np.ndarray, fov: np.ndarray) -> dict:
     ys, xs = np.nonzero(mask)
     cy, cx = ys.mean(), xs.mean()
 
-    # Asymmetry about both principal axes: rotate the mask so the principal
-    # axis is horizontal, flip both ways, XOR area / lesion area.
+    # Asymmetry about both principal axes THROUGH THE CENTROID: place the
+    # mask's bounding box on a canvas with the centroid at its centre, then
+    # rotate about that centre and flip both ways (flipping the raw image
+    # would mirror about the image centre instead — an off-centre symmetric
+    # lesion would score as maximally asymmetric).
     mu20 = float(((xs - cx) ** 2).mean())
     mu02 = float(((ys - cy) ** 2).mean())
     mu11 = float(((xs - cx) * (ys - cy)).mean())
     theta = 0.5 * math.atan2(2 * mu11, mu20 - mu02)
-    rotated = ndi.rotate(mask.astype(np.uint8), -math.degrees(theta),
-                         reshape=False, order=0) > 0
+    y0, y1, x0, x1 = ys.min(), ys.max(), xs.min(), xs.max()
+    crop = mask[y0:y1 + 1, x0:x1 + 1].astype(np.uint8)
+    side = 2 * max(crop.shape) + 2
+    canvas = np.zeros((side, side), dtype=np.uint8)
+    oy, ox = side // 2 - int(round(cy - y0)), side // 2 - int(round(cx - x0))
+    canvas[oy:oy + crop.shape[0], ox:ox + crop.shape[1]] = crop
+    rotated = ndi.rotate(canvas, -math.degrees(theta), reshape=False, order=0) > 0
     ra = float(rotated.sum()) or area
     asym = float(np.clip(0.5 * (np.logical_xor(rotated, np.fliplr(rotated)).sum() / ra
                                 + np.logical_xor(rotated, np.flipud(rotated)).sum() / ra), 0, 1))

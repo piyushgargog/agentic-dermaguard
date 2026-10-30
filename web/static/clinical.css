@@ -236,6 +236,7 @@ dialog h2 { margin: 0 0 var(--s3); font-size: 16px; }
 .matrix td.diag { font-weight: 700; background: var(--tint); }
 .matrix td.zero { color: var(--ink-3); }
 .agent .table + .hint { margin-top: var(--s3); }
+.audit-line { font-size: 11px; word-break: break-all; }
 
 /* ---------- A3 segmentation outline overlay (#75) ---------- */
 .figwrap { position: relative; }

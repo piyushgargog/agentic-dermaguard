@@ -1,6 +1,6 @@
 """Evaluate: CaseRecords -> metrics.json, per_class.csv, figures, Day 1 summary.
 
-Pure measurement (docs/PLAN.md section 9): nothing is fit on val here.
+Pure measurement: nothing is fit on val here.
 Reports the full val set and the lesion-disjoint subset (val rows whose
 lesion_id never appears in train, taken from the split's lesion_in_train
 column written by scripts/01), plus metrics stratified by quality status.

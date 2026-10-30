@@ -58,6 +58,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from dermaguard.audit import DECISION_CONFIGS, AuditChain, sha256_file, system_fingerprint
 from dermaguard.data import index_images
 from dermaguard.labels import CLASSES
 from dermaguard.orchestrator import combine
@@ -171,15 +172,73 @@ CSV_DECISIONS = ("AUTO_TRIAGE", "REFER", "RE_IMAGE")
 SUBMISSION_HEADER = ["image_id", "prediction", "decision"]
 
 
+# --- Metadata schema tolerance (issue #82) --------------------------------
+# A4's ContextAgent reads exactly `age`, `sex`, `localization`. If the
+# organizers' CSV names them differently or codes sex as M/F, every case
+# would silently become context-UNKNOWN. load_metadata therefore normalizes
+# column names (case-insensitive, trimmed, alias map) and values BEFORE the
+# id verification, and prints a mapping/coverage report so a bad schema is
+# loud, never silent. The image_id verification itself is unchanged.
+COLUMN_ALIASES = {
+    "age": "age", "age_approx": "age", "patient_age": "age",
+    "sex": "sex", "gender": "sex",
+    "localization": "localization", "site": "localization",
+    "location": "localization", "anatom_site_general": "localization",
+    "anatom_site": "localization", "body_site": "localization",
+}
+SEX_VALUES = {"m": "male", "male": "male", "f": "female", "female": "female"}
+# ISIC anatom_site_general names -> HAM names, ONLY where unambiguous
+# (issue #82). Anything else stays unmatched after lower-casing and
+# '_'->' ', and the context prior falls back by age band.
+SITE_VALUE_MAP = {"posterior torso": "back", "anterior torso": "trunk"}
+
+
+def _norm_sex(value) -> str:
+    return SEX_VALUES.get(str(value or "").strip().lower(), "unknown")
+
+
+def _norm_site(value) -> str:
+    site = str(value or "").strip().lower().replace("_", " ")
+    return SITE_VALUE_MAP.get(site, site)
+
+
 def load_metadata(path, image_index: dict) -> dict:
     """Load the organizers' metadata CSV and verify its ids against the
     image files BOTH ways (issue #60, step 1). Returns {image_id: row dict}
     (row without the id column). A mismatch is a hard error: running with a
-    partial or shifted id set would silently corrupt the submission."""
-    with open(path, newline="", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
-    if not rows or "image_id" not in rows[0]:
+    partial or shifted id set would silently corrupt the submission.
+
+    Column names and the sex/localization values are normalized first
+    (issue #82, see COLUMN_ALIASES) and a mapping + coverage report is
+    printed; a field with zero coverage prints a WARNING but does not
+    abort — the run continues with that context field missing."""
+    with open(path, newline="", encoding="utf-8-sig") as f:  # -sig: an Excel-saved CSV starts with a BOM
+        reader = csv.DictReader(f)
+        raw_fields = reader.fieldnames or []
+        rows = list(reader)
+    col_map, unmapped = {}, []
+    for raw in raw_fields:
+        key = str(raw or "").strip().lower()
+        if key == "image_id":
+            col_map[raw] = "image_id"
+        elif key in COLUMN_ALIASES:
+            col_map[raw] = COLUMN_ALIASES[key]
+        else:
+            unmapped.append(raw)
+    if not rows or "image_id" not in col_map.values():
         raise SystemExit(f"metadata CSV {path} must have an image_id column")
+    norm_rows = []
+    for r in rows:
+        nr = {}
+        for k, v in r.items():  # two columns for one field (sex + gender): keep the first non-empty
+            if k in col_map and not str(nr.get(col_map[k]) or "").strip():
+                nr[col_map[k]] = v
+        if "sex" in nr:
+            nr["sex"] = _norm_sex(nr["sex"])
+        if "localization" in nr:
+            nr["localization"] = _norm_site(nr["localization"])
+        norm_rows.append(nr)
+    rows = norm_rows
     meta_ids = [r["image_id"] for r in rows]
     if len(meta_ids) != len(set(meta_ids)):
         raise SystemExit(f"metadata CSV {path} contains duplicate image_id values")
@@ -191,6 +250,31 @@ def load_metadata(path, image_index: dict) -> dict:
             f"metadata ids do not match image files: {len(file_ids)} files vs "
             f"{len(meta_set)} metadata rows; only in files: {only_files}; "
             f"only in metadata: {only_meta}")
+    # Mapping + coverage report (issue #82): present = usable after
+    # normalization (sex recognized, site non-empty/non-unknown, age numeric).
+    def _present(field, row):
+        v = row.get(field)
+        if field == "age":
+            try:
+                float(v)
+                return True
+            except (TypeError, ValueError):
+                return False
+        return bool(v) and str(v).strip().lower() != "unknown"
+
+    n = len(rows)
+    coverage = {fld: sum(1 for r in rows if _present(fld, r))
+                for fld in ("age", "sex", "localization")}
+    mapped_desc = ", ".join(f"{raw}->{canon}" for raw, canon in col_map.items()
+                            if canon != "image_id")
+    print(f"metadata columns: {mapped_desc or '(none)'}; "
+          f"unmapped: {unmapped}; coverage age {coverage['age']}/{n}, "
+          f"sex {coverage['sex']}/{n}, site {coverage['localization']}/{n}")
+    for fld, cnt in coverage.items():
+        if cnt == 0:
+            print(f"WARNING: metadata coverage for {fld} is 0/{n}: A4 context "
+                  f"will be UNKNOWN for this field on every case (check the "
+                  f"CSV schema; see COLUMN_ALIASES in 12_run_hidden.py)")
     return {r["image_id"]: {k: v for k, v in r.items() if k != "image_id"} for r in rows}
 
 
@@ -222,6 +306,19 @@ def write_submission(records: list[dict], out_dir: Path) -> dict:
             row = r["csv_row"]
             w.writerow([row["image_id"], row["prediction"] or "", row["decision"]])
     return {"records": records_path, "submission": submission_path}
+
+
+def write_audit(records: list[dict], image_index: dict, metadata_by_id: dict | None,
+                run_dirs: list, out_dir: Path) -> dict:
+    """Hash-chained audit trail of the run (dermaguard/audit.py): one entry per case binding the
+    image bytes, metadata, full agent record, decision and the exact system. Returns its summary
+    (head hash + Merkle root) for the manifest."""
+    path = out_dir / "audit_chain.jsonl"
+    path.unlink(missing_ok=True)  # a fresh chain per run
+    chain = AuditChain(path, system_fingerprint([_sha256(Path(d) / "model.pt") for d in run_dirs]))
+    for r in records:
+        chain.append(r, sha256_file(image_index[r["image_id"]]), (metadata_by_id or {}).get(r["image_id"]))
+    return {"path": str(path), **chain.summary()}
 
 
 def validate_submission(submission_path, expected_ids: set | None = None,
@@ -282,9 +379,7 @@ def build_manifest(mode: str, run_dirs: list, image_count: int, elapsed_s: float
         "n_images": image_count,
         "elapsed_s": round(elapsed_s, 2),
         "runs": runs,
-        "configs": {name: _sha256(cfg / name) for name in
-                    ("quality_thresholds.json", "triage_policy.json", "class_bias.json",
-                     "conformal.json", "safety_policy.json")},
+        "configs": {name: _sha256(cfg / name) for name in DECISION_CONFIGS},
         "submission_csv": str(submission_path),
         "submission_sha256": _sha256(submission_path),
         "validation_problems": validation_problems,
@@ -367,6 +462,7 @@ def main():
                                        expected_count=args.expected_count)
         manifest = build_manifest("level2-system", list(args.run), len(records), elapsed,
                                   paths["submission"], problems, ROOT / "configs")
+        manifest["audit"] = write_audit(records, image_index, metadata_by_id, list(args.run), Path(args.out_dir))
         manifest_path = Path(args.out_dir) / "manifest.json"
         manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         dec = Counter(r["csv_row"]["decision"] for r in records)
@@ -374,6 +470,8 @@ def main():
         print(f"wrote {paths['submission']} + {manifest_path}")
         print(f"  decisions: {dict(dec)}")
         print(f"  timing: {elapsed:.1f}s total, {elapsed / max(len(records), 1):.3f}s per image")
+        print(f"  audit chain: {manifest['audit']['n']} entries, head {manifest['audit']['head'][:16]}..., "
+              f"Merkle root {manifest['audit']['merkle_root']} (commit this before uploading)")
         if problems:
             print("SUBMISSION INVALID:")
             for p in problems[:20]:

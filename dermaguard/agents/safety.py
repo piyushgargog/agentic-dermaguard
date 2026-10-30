@@ -121,7 +121,8 @@ class SafetyAgent:
             why.append(f"The agents' evidence conflicts (Dempster-Shafer K = {evidence['conflict']:.2f}, "
                        f"veto at {self.policy.tau_conflict:.2f}; strongest between {worst[0]}): a benign "
                        "prediction is not consistent with the lesion and context evidence.")
-        if self.policy.tau_flip and stability and stability.get("flip_rate", 0) >= self.policy.tau_flip:
+        # tau_flip is stored rounded (1/6 -> 0.1667), so compare at the same precision: one switch in six fires
+        if self.policy.tau_flip and stability and round(stability.get("flip_rate", 0), 4) >= self.policy.tau_flip:
             triggers.append("unstable_prediction")
             why.append(f"The diagnosis changes under small, neutral image changes "
                        f"({', '.join(stability.get('switched_under') or [])}): the prediction is unstable.")

@@ -88,6 +88,7 @@ $("intake").addEventListener("submit", async (e) => {
     renderWorklist();
     openCase(c.id);
     showToast(`${data.image_id}: ${CODE[data.triage.decision]}`);
+    refreshAudit();
     $("intake").reset();
     $("case-id").placeholder = "optional";
     setFile(null);
@@ -216,9 +217,9 @@ function renderReport(c) {
     chainCell("A6", "Coordinator", CODE[decision], rule ? `rule ${rule}` : "", TONE[decision], decidedBy === "A6"));
 
   $("r-img").src = c.url;
-  outlineContour = lesion && lesion.features ? lesion.features.contour : null;   
-  drawOutline();   
-  $("r-img-cap").textContent = `Submitted image · age ${c.intake.age || "—"} · ${c.intake.sex || "sex —"} · ${c.intake.site || "site —"}`     
+  outlineContour = lesion && lesion.features ? lesion.features.contour : null;
+  drawOutline();
+  $("r-img-cap").textContent = `Submitted image · age ${c.intake.age || "—"} · ${c.intake.sex || "sex —"} · ${c.intake.site || "site —"}`
       + (lesion ? (outlineContour ? " · A3 segmentation outline in blue" : " · A3 outline unavailable (no reliable segmentation)") : "");
   $("r-cam").hidden = !r.gradcam;
   if (r.gradcam) $("r-cam").src = r.gradcam;
@@ -293,7 +294,8 @@ function renderReport(c) {
     Object.keys(rejected).length
       ? table(["Not chosen", "Why"], Object.entries(rejected).map(([k, v]) => [tag(CODE[k], TONE[k]), v]))
       : null,
-    el("p", { class: "hint", text: `Submission row: ${r.csv_row ? `${r.csv_row.image_id}, ${r.csv_row.prediction}, ${r.csv_row.decision}` : "—"}` })));
+    el("p", { class: "hint", text: `Submission row: ${r.csv_row ? `${r.csv_row.image_id}, ${r.csv_row.prediction}, ${r.csv_row.decision}` : "—"}` }),
+    r.audit ? el("p", { class: "hint mono audit-line", text: `Audit entry #${r.audit.seq} · hash ${r.audit.hash.slice(0, 16)}… · prev ${r.audit.prev.slice(0, 16)}… · system ${(r.audit.system_sha256 || "").slice(0, 12)}…` }) : null));
 
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -439,6 +441,7 @@ async function refreshStatus() {
     const n = Object.values(info.agents_available || {}).filter(Boolean).length || 6;
     delete s.dataset.state;
     s.textContent = `${n}/6 agents · ${info.models.length} models`;
+    refreshAudit();
   } catch {
     s.hidden = false;
     s.dataset.state = "down";
@@ -446,6 +449,20 @@ async function refreshStatus() {
   }
 }
 refreshStatus();
+
+// The audit chain is re-verified by the server (every hash and link) after each case.
+async function refreshAudit() {
+  try {
+    const a = await (await fetch("/api/audit")).json();
+    const node = $("audit-status");
+    node.hidden = !a.enabled;
+    if (!a.enabled) return;
+    node.dataset.state = a.ok ? "" : "down";
+    node.textContent = a.ok ? `audit chain intact · ${a.n} entries` : `audit chain BROKEN at entry ${a.first_bad}`;
+    node.title = `head ${a.head}
+Merkle root ${a.merkle_root}`;
+  } catch { /* the status bar already shows an unreachable server */ }
+}
 
 const themeBtn = $("theme-btn");
 const THEMES = ["system", "light", "dark"];
