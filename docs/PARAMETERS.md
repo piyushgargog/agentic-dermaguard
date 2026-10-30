@@ -65,21 +65,64 @@ Result: eval accuracy 0.8852, balanced accuracy 0.8477, macro F1 0.8471, macro A
 
 Out-of-fold: sensitivity 0.958 (95% CI 0.930–0.980), AUTO TRIAGE 63.0%, NPV 0.987.
 
+## A3 Lesion Analysis (`dermaguard/agents/lesion.py`, `configs/lesion_model.json`)
+
+Segmentation: Otsu threshold on CIELAB L* inside the field of view; the largest component that is
+not mostly on the image rim (a rejected rim component still flags `lesion_touches_border`).
+
+| Parameter | Value | Source |
+|---|---|---|
+| Segmentation plausibility band | lesion area 1 %–80 % of the field of view, else no score | Design constant |
+| Rim rule | a component whose perimeter is ≥ 50 % on the image rim is not taken as the lesion | Design constant |
+| Features | asymmetry (centroid-centred flips about both principal axes), border irregularity, radial roughness, colour variation, number of colours, area fraction, eccentricity | Declared (ABCD rule) |
+| Model | logistic regression on z-scored features, target high-risk (mel, bcc, akiec) | **Train-fit** (7,625 used, 137 skipped) |
+| Coefficients | asymmetry +0.332, border −0.263, radial roughness +0.797, colour variation +0.645, n colours −0.151, area +0.168, eccentricity −0.403; intercept −1.641 | **Train-fit** |
+| Suspicion levels | LOW < p50 0.143 ≤ MODERATE < p90 0.394 ≤ HIGH (percentiles of train scores) | **Train-fit** |
+| Reliability flags | `lesion_touches_border`, hair/glare occlusion (from A1 FAIL), implausible segmentation → score withheld | Design rule |
+
+Eval: AUC 0.781 on the 1,383 / 1,942 images it scored; the rest are flagged unreliable, and the
+Safety agent treats that as a CAUTION, never as benign evidence. Border irregularity and radial
+roughness are correlated, so their individual signs should not be read on their own; the sign
+of asymmetry turned positive (as in the ABCD rule) once the asymmetry bug was fixed (#69).
+
+## A4 Context (`dermaguard/agents/context.py`, `configs/context_prior.json`)
+
+| Parameter | Value | Source |
+|---|---|---|
+| Prior | P(high-risk \| age band, site), Laplace-smoothed towards the marginal 0.194 | **Train-fit** (7,762 rows) |
+| Smoothing α | 20 pseudo-cases | Declared |
+| Age bands | 0–30, 30–45, 45–60, 60–75, 75+ | Declared |
+| Fallback chain | (band, site) → band → site → marginal; missing fields are flagged, never imputed | Design rule |
+| Levels | LOW < p50 0.1175 ≤ ELEVATED < p85 0.3865 ≤ HIGH | **Train-fit** |
+
+Eval AUC 0.781.
+
+## Evidence fusion (`dermaguard/evidence.py`, `configs/evidence.json`)
+
+| Parameter | Value | Source |
+|---|---|---|
+| Source reliability r = 2·AUC − 1 | A2 0.9214, A3 0.5623, A4 0.5622 | **Eval-fit** (one number per source) |
+| Conflict threshold τ_K | 0 (off) | **OOF-fit**: the target was already met, so K is reported as concordance, not used as a veto |
+
 ## A5 Safety Agent (`dermaguard/agents/safety.py`, `configs/safety_policy.json`)
 
 | Parameter | Value | Source |
 |---|---|---|
 | Target AUTO TRIAGE accuracy | 0.97 | **Declared** |
-| Model-disagreement veto | on | Design rule, no parameter (eval: AUTO cases with disagreement were 71% correct vs 96%) |
-| Low-confidence margin τ_margin | 0.0 (off) | **OOF-fit**: disagreement alone met the target on all of eval |
-| Context margin | 0.5 × τ_risk | Declared; refit once A4 lands |
+| Model-disagreement veto | on | Design rule, no parameter |
+| Conformal veto | on, α = 0.05, qhat 0.8114 (out-of-fold coverage 0.947, mean set size 1.22) | α **declared**, qhat **OOF-fit** |
+| Low-confidence margin τ_margin | 0.0 (off) | **OOF-fit**: the other triggers met the target |
+| Instability τ_flip | 1/6, stored 0.1667: the class switches under at least one of six perturbations (brightness ±8 %, contrast ±8 %, zoom ±8 %) | **Declared** (compared at 4 decimals since #90) |
+| Epistemic MI τ_mi | 0 (off; reported) | **OOF-fit** missed the target out-of-fold (0.9685), so it is not used as a veto |
+| Context margin | 0.5 × τ_risk | Declared |
 | Degraded-borderline (CAUTION) | P(high-risk) ≥ 0.5 × threshold on WARN | Declared |
 
-Out-of-fold: incorrect AUTO TRIAGE 49 → 30, AUTO accuracy 0.961 → 0.975.
+Out-of-fold, all six agents: incorrect AUTO TRIAGE 49 → 22, AUTO accuracy 0.961 → 0.981,
+AUTO TRIAGE 1,244 → 1,155 (`reports/level2_ablation.md`).
 
-## A3 Lesion Analysis / A4 Context (pending: #53, #54)
-Their feature definitions, train-fit coefficients/priors and level cut-offs will be added here
-when the agents land. The requirement: every number is train-fit or declared, never tuned on hidden data.
+## Audit chain (`dermaguard/audit.py`)
+No tuned parameters. SHA-256 hash chain with GENESIS = 64 zeros; the system fingerprint covers the
+checkpoints and the 8 decision configs listed in `DECISION_CONFIGS`.
 
 ## A6 Coordinator
 No numeric parameters: it applies rules R1–R4 in order (`docs/LEVEL2_AGENTS.md`).
