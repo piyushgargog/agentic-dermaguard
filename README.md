@@ -62,6 +62,10 @@ event day. One command runs the whole pipeline on a folder of images
 ```powershell
 python scripts/12_run_hidden.py --images <hidden image dir> --run runs/effb0_s42 --policy configs/triage_policy.json
 # smoke test first:  --limit 50   (prints total + per-image timing)
+# ensemble + class-prior correction (issue #34): several --run dirs are
+# averaged with equal weight (as in scripts/14); --class-bias applies
+# softmax(log p + b) in the stream the bias was fit on:
+python scripts/12_run_hidden.py --images <hidden image dir> --run runs/effb0_s42 runs/convnext_s7 --class-bias configs/class_bias.json --policy configs/triage_policy.json
 ```
 
 Prerequisites: `configs/quality_thresholds.json` (scripts/02, frozen) and
