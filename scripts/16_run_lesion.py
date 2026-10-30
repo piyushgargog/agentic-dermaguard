@@ -54,11 +54,26 @@ def rank_auc(y: np.ndarray, s: np.ndarray) -> float:
                  / (pos.sum() * neg.sum()))
 
 
+_AGENTS = None
+
+
+def _init_agents() -> None:
+    global _AGENTS
+    _AGENTS = (ImageQualityAgent(thresholds_path=ROOT / "configs/quality_thresholds.json"), LesionAnalysisAgent())
+
+
+def analyze(item) -> dict:
+    image_id, path = item
+    quality, agent = _AGENTS
+    return agent.analyze(image_id, path, quality=quality.assess(image_id, path)).to_dict()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--split", default="data/splits/val.csv")
     ap.add_argument("--labels", default=None)
     ap.add_argument("--out", default="outputs/lesion/val_lesion.jsonl")
+    ap.add_argument("--workers", type=int, default=1, help="parallel processes (result unchanged)")
     args = ap.parse_args()
 
     df = pd.read_csv(ROOT / args.split)
@@ -66,22 +81,25 @@ def main() -> None:
         df = df.merge(pd.read_csv(args.labels), on="image_id", how="left")
     lab_col = label_column(df)
 
-    quality = ImageQualityAgent(thresholds_path=ROOT / "configs/quality_thresholds.json")
-    agent = LesionAnalysisAgent()
+    items = list(zip(df["image_id"].astype(str), df["path"]))
+    if args.workers > 1:  # Pool.map preserves the order, so the output is identical
+        from multiprocessing import Pool
+        with Pool(args.workers, initializer=_init_agents) as pool:
+            reports = pool.map(analyze, items, chunksize=8)
+    else:
+        _init_agents()
+        reports = [analyze(it) for it in items]
     out = ROOT / args.out
     out.parent.mkdir(parents=True, exist_ok=True)
     scored_y, scored_s, n = [], [], 0
     with out.open("w") as fh:
-        for _, row in df.iterrows():
-            image_id, path = str(row["image_id"]), row["path"]
-            q = quality.assess(image_id, path)
-            rep = agent.analyze(image_id, path, quality=q)
-            fh.write(json.dumps(rep.to_dict()) + "\n")
+        for rep, (_, row) in zip(reports, df.iterrows()):
+            fh.write(json.dumps(rep) + "\n")
             n += 1
-            if rep.suspicion_score is not None and lab_col is not None \
+            if rep["suspicion_score"] is not None and lab_col is not None \
                     and isinstance(row.get(lab_col), str):
                 scored_y.append(1 if row[lab_col] in HIGH_RISK else 0)
-                scored_s.append(rep.suspicion_score)
+                scored_s.append(rep["suspicion_score"])
     print(f"wrote {n} lesion reports to {out}")
     if len(set(scored_y)) == 2:
         print(f"coverage: {len(scored_y)}/{n} images received a score")
