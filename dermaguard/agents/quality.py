@@ -40,6 +40,19 @@ METRICS = {
     "fov": False,              # usable fraction of the frame
 }
 
+# Short, actionable retake advice per check (Track C round 2, #15). Appended to
+# the reasons of every WARN/FAIL check so a RE-IMAGE decision tells the user
+# exactly how to fix the image. Longer step-by-step guidance lives in
+# dermaguard/agents/retake.py.
+RETAKE_ADVICE = {
+    "blur": "Retake advice: hold the dermoscope steady, tap to refocus on the lesion, and retake.",
+    "exposure_dark": "Retake advice: adjust lighting — use the dermoscope's full illumination or add room light — and retake.",
+    "exposure_bright": "Retake advice: adjust lighting — reduce the light or angle it away so nothing is blown out to white — and retake.",
+    "glare": "Retake advice: use immersion fluid or polarized mode, or change the light angle, to remove the glare.",
+    "hair": "Retake advice: clip, part or wet the hair so it does not cover the lesion, then retake.",
+    "fov": "Retake advice: center the lesion and press the scope flat against the skin so the full circle is visible.",
+}
+
 REASON_TEMPLATES = {
     "blur": "Image appears out of focus (Laplacian variance {v:.1f}; {lvl} threshold {t:.1f})",
     "exposure_dark": "Under-exposed: mean lightness L* {v:.1f} ({lvl} threshold {t:.1f})",
@@ -144,6 +157,7 @@ class ImageQualityAgent:
             if flag != "ok":
                 t = thr[flag]
                 reasons.append(REASON_TEMPLATES[name].format(v=v, lvl=flag.upper(), t=t))
+                reasons.append(RETAKE_ADVICE[name])
         flags = [c["flag"] for c in checks.values()]
         status = "FAIL" if "fail" in flags else "WARN" if "warn" in flags else "PASS"
         if not reasons:

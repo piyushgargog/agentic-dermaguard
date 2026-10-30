@@ -71,7 +71,11 @@ def main():
     ap.add_argument("--out-dir", default=str(ROOT / "outputs/quality"))
     args = ap.parse_args()
 
-    thresholds = json.loads(Path(args.thresholds).read_text())["thresholds"]
+    import hashlib
+    raw = Path(args.thresholds).read_bytes()
+    print(f"thresholds: {args.thresholds} sha256={hashlib.sha256(raw).hexdigest()[:16]} "
+          "(frozen; this run fits/tunes nothing)")
+    thresholds = json.loads(raw)["thresholds"]
     rows = load_rows(Path(args.split), args.image_dirs)
     print(f"{Path(args.split).name}: {len(rows)} images, workers={args.workers}")
 
