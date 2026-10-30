@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#F6F7F9" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0F141A" media="(prefers-color-scheme: dark)" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%231B2430%22/><circle cx=%2216%22 cy=%2216%22 r=%227%22 fill=%22none%22 stroke=%22white%22 stroke-width=%223%22/></svg>" />
-  <link rel="stylesheet" href="/static/clinical.css?v=2.2.1" />
+  <link rel="stylesheet" href="/static/clinical.css?v=2.2.2" />
   <script src="/static/theme.js?v=2.2.1"></script>
 </head>
 <body>
@@ -130,7 +130,14 @@
 
         <section class="panel">
           <div class="figures">
-            <figure><img id="r-img" alt="Submitted dermoscopy image" /><figcaption id="r-img-cap"></figcaption></figure>
+                        <figure>
+              <div class="figwrap">
+                <img id="r-img" alt="Submitted dermoscopy image" />
+                <svg id="r-outline" class="outline" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true"><polyline id="r-outline-line" points="" /></svg>
+              </div>
+              <figcaption id="r-img-cap"></figcaption>
+              <label class="outline-toggle"><input type="checkbox" id="outline-toggle" checked /> Show A3 outline</label>
+            </figure>
             <figure><img id="r-cam" class="square" alt="Grad-CAM heatmap of the regions that drove the prediction" /><figcaption id="r-cam-cap"></figcaption></figure>
           </div>
         </section>
@@ -169,6 +176,6 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script src="/static/app.js?v=2.2.1"></script>
+  <script src="/static/app.js?v=2.2.2"></script>
 </body>
 </html>
