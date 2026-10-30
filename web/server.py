@@ -27,7 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
@@ -47,16 +47,15 @@ LOCK = threading.Lock()  # torch inference is not re-entrant enough for concurre
 
 
 def load_agents() -> None:
-    from dermaguard.ensemble import EnsembleDiagnosisAgent
+    from dermaguard.pipeline import SixAgentSystem
 
     runs = [r.strip() for r in os.environ.get("DERMAGUARD_RUNS", "").split(",") if r.strip()]
     runs = runs or [r for r in DEFAULT_RUNS if (ROOT / r / "model.pt").exists()]
     if not runs:
         raise RuntimeError("no model.pt found; set DERMAGUARD_RUNS or place runs/<name>/model.pt")
-    STATE["quality"] = ImageQualityAgent(thresholds_path=ROOT / "configs/quality_thresholds.json")
-    STATE["diagnosis"] = EnsembleDiagnosisAgent([ROOT / r for r in runs], ROOT / "configs/class_bias.json",
-                                                tta=True, device=os.environ.get("DERMAGUARD_DEVICE"))
-    STATE["policy"] = TriagePolicy.load(ROOT / "configs/triage_policy.json")
+    system = SixAgentSystem([ROOT / r for r in runs], device=os.environ.get("DERMAGUARD_DEVICE"))
+    STATE["system"] = system
+    STATE["quality"], STATE["diagnosis"], STATE["policy"] = system.quality, system.diagnosis, system.triage
     STATE["runs"] = runs
 
 
@@ -111,6 +110,8 @@ def info():
         "ensemble": dx.name,
         "classes": [{"code": c, "name": CLASS_NAMES[c], "high_risk": c in HIGH_RISK} for c in CLASSES],
         "policy": STATE["policy"].to_dict(),
+        "agents_available": STATE["system"].agents_available,
+        "safety_policy": STATE["system"].safety.policy.to_dict(),
         "disclaimer": DISCLAIMER,
     }
 
@@ -137,7 +138,8 @@ def _gradcam_png(path) -> tuple[str | None, str | None]:
 
 
 @app.post("/api/analyze")
-def analyze(file: UploadFile = File(...)):
+def analyze(file: UploadFile = File(...), age: str = Form(""), sex: str = Form(""),
+            localization: str = Form("")):
     _require_agents()
     data = file.file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
@@ -163,13 +165,14 @@ def analyze(file: UploadFile = File(...)):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / f"upload.{fmt.lower()}"
         path.write_bytes(data)
+        metadata = {"age": age or None, "sex": sex or None, "localization": localization or None}
         with LOCK:
-            quality = STATE["quality"].assess(image_id, path).to_dict()
-            diagnosis, members = STATE["diagnosis"].predict(image_id, path)
-            diagnosis = diagnosis.to_dict()
-            decision, reasons, numbers = STATE["policy"].decide(quality, diagnosis)
+            out = STATE["system"].analyze(image_id, path, metadata)
             gradcam_png, gradcam_model = _gradcam_png(path)
 
+    quality, diagnosis, members, final = out["A1_quality"], out["A2_diagnosis"], out["A2_members"], out["A6_final"]
+    if diagnosis is None:
+        raise HTTPException(415, "The image could not be analyzed. Upload a JPEG or PNG dermoscopy image.")
     probs = diagnosis["probabilities"]
     ranked = sorted(CLASSES, key=lambda c: -probs[c])
     return JSONResponse({
@@ -187,7 +190,10 @@ def analyze(file: UploadFile = File(...)):
             "members": members,
             "model": diagnosis["model"],
         },
-        "triage": {"decision": decision, "reasons": reasons, "numbers": numbers},
+        "triage": {"decision": final["decision"], "reasons": final["rationale"], "numbers": final["trace"]},
+        "agents": {k: out[k] for k in ("agents_available", "A2_conformal", "A2_stability", "A3_lesion",
+                                       "A4_context", "A5_safety", "A6_final")},
+        "csv_row": out["csv_row"],
         "gradcam": gradcam_png,
         "gradcam_model": gradcam_model,
         "disclaimer": DISCLAIMER,

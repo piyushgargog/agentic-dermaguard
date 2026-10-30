@@ -82,10 +82,12 @@ class WebAppTest(unittest.TestCase):
         from dermaguard.agents.quality import ImageQualityAgent
         from dermaguard.triage import TriagePolicy
 
-        server.STATE["quality"] = ImageQualityAgent(
-            thresholds_path=ROOT / "configs/quality_thresholds.json")
-        server.STATE["diagnosis"] = _FakeEnsemble()
-        server.STATE["policy"] = TriagePolicy.load(ROOT / "configs/triage_policy.json")
+        from dermaguard.pipeline import SixAgentSystem
+
+        system = SixAgentSystem(runs=None, diagnosis=_FakeEnsemble(), robustness=False)
+        server.STATE["system"] = system
+        server.STATE["quality"], server.STATE["diagnosis"], server.STATE["policy"] = (
+            system.quality, system.diagnosis, system.triage)
 
     def tearDown(self):
         server.STATE.clear()
