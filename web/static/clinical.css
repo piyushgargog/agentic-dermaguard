@@ -237,3 +237,8 @@ dialog h2 { margin: 0 0 var(--s3); font-size: 16px; }
 .matrix td.zero { color: var(--ink-3); }
 .agent .table + .hint { margin-top: var(--s3); }
 .audit-line { font-size: 11px; word-break: break-all; }
+.batch { border-top: 1px solid var(--rule); }
+.batch-title { font-size: 13px; margin: 0 0 var(--s2); }
+.batch-actions { display: flex; gap: var(--s2); margin-top: var(--s3); }
+.batch-progress { font-size: 12px; color: var(--ink-2); margin: var(--s3) 0 0; }
+.worklist-actions { display: flex; gap: var(--s2); border-top: 1px solid var(--rule); }

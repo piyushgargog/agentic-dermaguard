@@ -55,6 +55,18 @@
           <div class="progress" id="progress" hidden><span></span></div>
           <p class="error" id="error" role="alert" hidden></p>
         </form>
+        <div class="panel-body batch">
+          <h3 class="batch-title">Batch: select many images</h3>
+          <div class="field"><label for="batch-files">Images</label><input id="batch-files" type="file" multiple accept="image/jpeg,image/png,image/webp,image/bmp" /></div>
+          <div class="field"><label for="batch-meta">Metadata</label><input id="batch-meta" type="file" accept=".csv,text/csv" /></div>
+          <p class="hint">Optional metadata CSV (image_id, age, sex, localization); the case ID is the file name without its extension. Images run one at a time and land in the worklist as they finish.</p>
+          <div class="batch-actions">
+            <button type="button" class="btn" id="batch-btn" disabled>Run batch</button>
+            <button type="button" class="btn btn-quiet" id="batch-cancel" disabled>Cancel</button>
+          </div>
+          <p class="batch-progress" id="batch-progress" role="status" hidden></p>
+          <p class="error" id="batch-error" role="alert" hidden></p>
+        </div>
       </section>
 
       <!-- Session + worklist -->
@@ -65,6 +77,10 @@
         </div>
         <ul class="cases" id="cases"></ul>
         <p class="empty-note" id="cases-empty">No cases yet. Cases needing review (REFER, RE_IMAGE) are listed first.</p>
+        <div class="panel-body worklist-actions">
+          <button type="button" class="btn btn-quiet" id="export-csv-btn" disabled>Export submission CSV</button>
+          <button type="button" class="btn btn-quiet" id="worklist-summary-btn" disabled>Summarize worklist</button>
+        </div>
       </section>
 
       <!-- Run summary: the numbers for a whole submission -->
