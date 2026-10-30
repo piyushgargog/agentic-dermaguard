@@ -160,6 +160,49 @@ class LesionAgentTest(unittest.TestCase):
         self.assertIn("hair_occlusion", rep.reliability_flags)
         self.assertIsNone(rep.suspicion_score)
 
+    def test_off_center_symmetric_lesion_stays_low_asymmetry(self):
+        # Regression: flips/rotation must be about the lesion centroid, not
+        # the image centre — an off-centre circle is still a circle.
+        img = Image.new("RGB", (600, 450), SKIN)
+        ImageDraw.Draw(img).ellipse([60, 40, 180, 160], fill=DARK)  # centre (120, 100)
+        rep = self.no_model.analyze("offcenter", _save(img, "offcenter.jpg"))
+        self.assertLess(rep.features["asymmetry"], 0.08)
+
+    def test_rejected_rim_component_propagates_border_flag(self):
+        # A dark frame (rim-dominated, rejected as the lesion) plus a small
+        # interior circle (chosen): the frame's border contact must still
+        # flag the case, so the fragment is never scored as a whole lesion.
+        img = Image.new("RGB", (600, 450), SKIN)
+        d = ImageDraw.Draw(img)
+        d.rectangle([0, 0, 599, 29], fill=DARK)
+        d.rectangle([0, 420, 599, 449], fill=DARK)
+        d.rectangle([0, 0, 29, 449], fill=DARK)
+        d.rectangle([570, 0, 599, 449], fill=DARK)
+        d.ellipse([255, 180, 345, 270], fill=DARK)
+        tmp = Path(tempfile.mkdtemp())
+        agent = LesionAnalysisAgent(model_path=fake_model(tmp))
+        rep = agent.analyze("frame", _save(img, "frame.jpg"))
+        self.assertIn("lesion_touches_border", rep.reliability_flags)
+        self.assertIsNone(rep.suspicion_score)
+
+    def test_scripts_accept_normalized_label_column(self):
+        # The repo's normalized splits carry the diagnosis in `label`
+        # (scripts/01), not `dx`: the fit script must not demand --labels.
+        import importlib.util
+
+        import pandas as pd
+
+        csv = Path(tempfile.mkdtemp()) / "train.csv"
+        csv.write_text("image_id,label,path\nISIC_1,mel,x.jpg\n")
+        spec = importlib.util.spec_from_file_location(
+            "fit15", ROOT / "scripts" / "15_fit_lesion_model.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        df = mod.load_labels(csv, None)
+        self.assertEqual(mod.label_column(df), "label")
+        self.assertEqual(df["label"].iloc[0], "mel")
+        self.assertEqual(len(df), 1)
+
     def test_report_validates_against_schema(self):
         rep = self.round.validate()
         self.assertIn(rep.suspicion_level, ("LOW", "MODERATE", "HIGH", "UNKNOWN"))
