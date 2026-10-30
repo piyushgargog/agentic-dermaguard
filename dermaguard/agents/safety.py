@@ -19,6 +19,10 @@ Triggers (contract: docs/LEVEL2_AGENTS.md):
                                the prediction is benign but the 95% conformal prediction set also
                                contains mel, bcc or akiec (dermaguard/conformal.py): malignancy cannot
                                be ruled out at that level.
+  epistemic_uncertainty        ensemble mutual information >= tau_mi (dermaguard/uncertainty.py): the
+                               models disagree in a graded way, not just on the top class.
+  evidence_conflict            Dempster-Shafer conflict K between A2, A3 and A4 >= tau_conflict while the
+                               prediction is benign (dermaguard/evidence.py).
   unstable_prediction          the predicted class switches under at least tau_flip of the small,
                                clinically neutral perturbations (dermaguard/robustness.py).
 """
@@ -46,6 +50,8 @@ class SafetyPolicy:
     use_disagreement: bool = True
     use_conformal: bool = True       # needs a fitted configs/conformal.json
     tau_flip: float = 0.0            # min share of perturbations that switch the class; 0 = off
+    tau_mi: float = 0.0              # epistemic uncertainty (ensemble mutual information, nats); 0 = off
+    tau_conflict: float = 0.0        # Dempster-Shafer conflict K between A2, A3, A4; 0 = off
 
     @classmethod
     def load(cls, path=DEFAULT_SAFETY) -> "SafetyPolicy":
@@ -63,7 +69,8 @@ class SafetyAgent:
 
     def review(self, quality: dict, diagnosis: Optional[dict], members: Optional[list] = None,
                lesion: Optional[dict] = None, context: Optional[dict] = None,
-               conformal: Optional[dict] = None, stability: Optional[dict] = None) -> SafetyReport:
+               conformal: Optional[dict] = None, stability: Optional[dict] = None,
+               uncertainty: Optional[dict] = None, evidence: Optional[dict] = None) -> SafetyReport:
         image_id = quality.get("image_id", "unknown")
         triggers, why, caution = [], [], []
         if diagnosis is None:  # nothing to automate; the Coordinator re-images
@@ -102,6 +109,18 @@ class SafetyAgent:
             why.append(f"The {round(100 * conformal['coverage_target'])}% conformal prediction set "
                        f"{{{', '.join(conformal['set'])}}} still contains {', '.join(hr_in)}: "
                        "malignancy cannot be ruled out at that confidence level.")
+        if self.policy.tau_mi and uncertainty and uncertainty.get("epistemic", 0) >= self.policy.tau_mi:
+            triggers.append("epistemic_uncertainty")
+            why.append(f"High epistemic uncertainty: the ensemble's mutual information is "
+                       f"{uncertainty['epistemic']:.3f} nats (veto at {self.policy.tau_mi:.3f}); the models "
+                       "lack knowledge for this kind of image.")
+        if (self.policy.tau_conflict and evidence and benign
+                and evidence.get("conflict", 0) >= self.policy.tau_conflict):
+            worst = max(evidence.get("pairwise_conflict", {}).items(), key=lambda kv: kv[1], default=("", 0))
+            triggers.append("evidence_conflict")
+            why.append(f"The agents' evidence conflicts (Dempster-Shafer K = {evidence['conflict']:.2f}, "
+                       f"veto at {self.policy.tau_conflict:.2f}; strongest between {worst[0]}): a benign "
+                       "prediction is not consistent with the lesion and context evidence.")
         if self.policy.tau_flip and stability and stability.get("flip_rate", 0) >= self.policy.tau_flip:
             triggers.append("unstable_prediction")
             why.append(f"The diagnosis changes under small, neutral image changes "

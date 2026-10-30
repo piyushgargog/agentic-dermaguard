@@ -66,6 +66,7 @@ class EnsembleDiagnosisAgent:
         p, per_model = self.predict_probs(load_rgb(path))
         result = DiagnosisResult.from_probs(image_id, p.tolist(), self.name, self.sha, self.tta).validate()
         members = [{"model": a.meta["model"], "checkpoint_sha256": a.sha,
-                    "predicted_class": CLASSES[int(q.argmax())], "confidence": float(q.max())}
+                    "predicted_class": CLASSES[int(q.argmax())], "confidence": float(q.max()),
+                    "probabilities": [round(float(x), 6) for x in q]}
                    for a, q in zip(self.agents, per_model)]
         return result, members

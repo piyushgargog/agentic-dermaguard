@@ -81,7 +81,10 @@ class TriagePolicy:
         thr = self.tau_risk * (self.warn_risk_scale if status == "WARN" else 1.0)
         numbers = {"quality_status": status, "p_high_risk": round(p_high, 4), "threshold": round(thr, 4),
                    "top_class": top, "top_prob": round(float(p[order[0]]), 4), "margin": round(margin, 4),
-                   "temperature": self.temperature}
+                   "temperature": self.temperature,
+                   # Bayes decision rule: refer iff P >= C_FP / (C_FP + C_FN), so the threshold
+                   # implies a missed malignancy costs (1 - tau) / tau unnecessary referrals.
+                   "implied_cost_ratio": round((1 - thr) / thr, 2) if thr > 0 else None}
 
         reasons = []
         if decision == "REFER" and p_high >= thr:
