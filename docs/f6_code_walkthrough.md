@@ -1,7 +1,7 @@
-# Rule F6 prep — explain your three files (Track C)
+# Rule F6 prep — explain your files (Track C)
 
-Short, honest walkthroughs of `dermaguard/agents/quality.py`,
-`dermaguard/agents/retake.py` and `app/demo.py`, in the order a judge would
+Short, honest walkthroughs of `dermaguard/agents/quality.py`
+and `dermaguard/agents/retake.py`, in the order a judge would
 ask. Read the file top to bottom once; the notes below are the story.
 
 ## 1. `dermaguard/agents/quality.py` — "is this photo usable?"
@@ -46,31 +46,3 @@ would be one person's guess, and the same rule works for all six checks.
 
 *Likely question — "why two lengths?"* The JSONL pipeline needs one line per
 reason; a person at a camera needs steps. Same source idea, two audiences.
-
-## 3. `app/demo.py` — "the whole pipeline, one upload"
-
-- **Helpers import without streamlit** so they are unit-testable; streamlit
-  is imported only inside `main()`.
-- **`find_models()`**: every `runs/*/model.pt` (or `$DERMAGUARD_MODEL` for a
-  single checkpoint). **`load_agents()`** loads each once and labels it
-  `run-folder (backbone)`.
-- **`run_pipeline()`**: quality first. ERROR quality (unreadable upload)
-  short-circuits to RE-IMAGE *without opening any model*. Otherwise
-  **`run_ensemble()`** predicts with every agent, averages probabilities
-  with equal weights — the same recipe as the submitted model — and records
-  each model's top-3 plus whether all top-1s **agree**.
-- **Triage** is `TriagePolicy.decide(quality, ensemble diagnosis)` — the
-  demo never invents its own routing.
-- **Grad-CAM** runs on the ConvNeXt member (`_gradcam_entry`), drawn on the
-  cache-preprocessed pixels the model actually saw, inside try/except:
-  explanation is best-effort, never blocks a result.
-- **Mock honesty**: only when *no* checkpoint exists does the demo use
-  `mock_probs` (seeded by the image hash, so it is deterministic), and the
-  UI banners it as MOCK. In `main()`, loaded agents are wrapped in
-  `@st.cache_resource` so checkpoints load once per session, and uploads go
-  to a temp dir — never into the repo.
-
-*Likely question — "why average probabilities instead of voting?"* Averaging
-keeps each model's confidence (a 0.51 vs 0.49 vote hides a near-tie), it is
-what the evaluated submission does, and the agree/disagree view still shows
-each model's own top class.
