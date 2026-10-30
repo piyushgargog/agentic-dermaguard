@@ -171,7 +171,7 @@ a { color: var(--link); }
 .link-id { font: 600 11px var(--mono); letter-spacing: 0.04em; }
 .link-name { font-size: 12px; }
 .link-verdict { font: 600 14px var(--mono); margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.link-note { font-size: 12px; margin-top: 2px; }
+.link-note { font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
 .link.decided { color: var(--ink); background: var(--tint); box-shadow: inset 0 3px 0 var(--state, var(--ink)); }
 .link.decided .link-verdict { color: var(--state, var(--ink)); }
 .link.decided .link-id::after { content: " · decided"; font-weight: 500; }
@@ -180,7 +180,7 @@ a { color: var(--link); }
 @media (max-width: 880px) { .figures { grid-template-columns: 1fr; } }
 .figures figure { margin: 0; }
 .figures img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius); border: 1px solid var(--rule); background: var(--tint); display: block; }
-.figures img.square { aspect-ratio: 1; object-fit: contain; }
+.figures img.square { object-fit: contain; }
 .figures figcaption { font-size: 12px; color: var(--ink-3); margin-top: var(--s2); }
 
 .agent { padding: var(--s4) var(--s5); }
@@ -257,3 +257,6 @@ dialog h2 { margin: 0 0 var(--s3); font-size: 16px; }
 .pc-deployed { fill: none; stroke: var(--ink); stroke-width: 1.5; }
 .pc-chosen { fill: var(--warn); }
 .pc-label { fill: var(--ink-3); font-family: var(--mono); font-size: 10px; }
+
+.field-stack { grid-template-columns: 1fr; gap: var(--s1); }
+.field-stack input[type="file"] { width: 100%; font-size: 12px; color: var(--ink-2); }
