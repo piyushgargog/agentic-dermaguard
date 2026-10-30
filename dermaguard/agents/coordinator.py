@@ -66,6 +66,19 @@ class CoordinatorAgent:
                 decision, rule = "AUTO TRIAGE", "R4"
                 rationale.append("R4: " + reasons[0])
         trace["rule"] = rule
+        # Question 7 of the audit: why the other two decisions were not chosen.
+        rejected = {}
+        if decision != "RE-IMAGE":
+            rejected["RE-IMAGE"] = f"image quality is {status}, usable for analysis"
+        if decision != "REFER":
+            rejected["REFER"] = ("no safety veto and P(malignant or pre-malignant) below the referral threshold"
+                                 if decision == "AUTO TRIAGE" else "the image must be retaken before any referral")
+        if decision != "AUTO TRIAGE":
+            rejected["AUTO TRIAGE"] = {"R1": "an unusable image cannot be screened automatically",
+                                       "R2": "the Safety Agent vetoed automation",
+                                       "R3": "the high-risk probability reached the referral threshold"}[rule]
+        trace["rejected"] = rejected
+        rationale.append("Not chosen: " + "; ".join(f"{d} ({r})" for d, r in rejected.items()) + ".")
         # RE-IMAGE without a diagnosis still needs a label for the CSV; use the least harmful default.
         prediction = pred or "nv"
         if pred is None:

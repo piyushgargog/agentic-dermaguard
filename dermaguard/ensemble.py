@@ -43,8 +43,10 @@ class EnsembleDiagnosisAgent:
         """The model Grad-CAM is drawn from (ConvNeXt when present: the strongest single model)."""
         return next((a for a in self.agents if "convnext" in a.meta["model"]), self.agents[0])
 
-    def predict_probs(self, image) -> tuple[np.ndarray, list[np.ndarray]]:
-        """image: PIL RGB (original). Returns (final probs, per-model probs)."""
+    def predict_probs(self, image, tta: bool | None = None) -> tuple[np.ndarray, list[np.ndarray]]:
+        """image: PIL RGB (original). Returns (final probs, per-model probs). tta=None uses the
+        ensemble's setting; the robustness probe passes False for a cheaper single view."""
+        tta = self.tta if tta is None else tta
         views = {}  # one cache view per resolution (B3 @300 uses a larger cache than 224 px models)
         per_model = []
         for agent in self.agents:
@@ -52,7 +54,7 @@ class EnsembleDiagnosisAgent:
             if side not in views:
                 views[side] = cache_view(image, side)
             x = agent.transform(views[side]).unsqueeze(0)
-            per_model.append(agent.predict_batch(x, tta=self.tta)[0].numpy().astype(float))
+            per_model.append(agent.predict_batch(x, tta=tta)[0].numpy().astype(float))
         p = np.mean(per_model, axis=0)
         if self.bias is not None:
             z = np.log(np.clip(p, EPS, 1.0)) + self.bias

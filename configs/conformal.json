@@ -1,0 +1,6 @@
+{
+  "qhat": 0.8114305190311935,
+  "alpha": 0.05,
+  "fit_on": "C:\\Users\\Mahak\\Desktop\\jai 2026 healthcare\\data\\splits\\val.csv",
+  "probs": "runs/ens3/val_probs_tta_biascorr.csv"
+}

@@ -15,6 +15,12 @@ Triggers (contract: docs/LEVEL2_AGENTS.md):
   degraded_image_borderline    A1 WARN with calibrated P(high-risk) at least 0.5 x the threshold
                                (CAUTION: the triage policy already lowers the threshold on WARN).
   unreliable_lesion_evidence   A3 could not analyze the lesion (CAUTION only).
+  conformal_high_risk_not_excluded
+                               the prediction is benign but the 95% conformal prediction set also
+                               contains mel, bcc or akiec (dermaguard/conformal.py): malignancy cannot
+                               be ruled out at that level.
+  unstable_prediction          the predicted class switches under at least tau_flip of the small,
+                               clinically neutral perturbations (dermaguard/robustness.py).
 """
 
 from __future__ import annotations
@@ -38,6 +44,8 @@ class SafetyPolicy:
     tau_margin: float = 0.0          # 0 disables the low-confidence trigger
     context_margin: float = 0.5      # fraction of the referral threshold for the context trigger
     use_disagreement: bool = True
+    use_conformal: bool = True       # needs a fitted configs/conformal.json
+    tau_flip: float = 0.0            # min share of perturbations that switch the class; 0 = off
 
     @classmethod
     def load(cls, path=DEFAULT_SAFETY) -> "SafetyPolicy":
@@ -54,7 +62,8 @@ class SafetyAgent:
         self.policy = policy or SafetyPolicy.load()
 
     def review(self, quality: dict, diagnosis: Optional[dict], members: Optional[list] = None,
-               lesion: Optional[dict] = None, context: Optional[dict] = None) -> SafetyReport:
+               lesion: Optional[dict] = None, context: Optional[dict] = None,
+               conformal: Optional[dict] = None, stability: Optional[dict] = None) -> SafetyReport:
         image_id = quality.get("image_id", "unknown")
         triggers, why, caution = [], [], []
         if diagnosis is None:  # nothing to automate; the Coordinator re-images
@@ -87,6 +96,16 @@ class SafetyAgent:
             triggers.append("context_risk_vs_benign")
             why.append(f"Patient context indicates HIGH risk while the model predicts {CLASS_NAMES[pred]} "
                        f"with P(malignant or pre-malignant) {p_high:.2f} close to the threshold {thr:.2f}.")
+        if self.policy.use_conformal and conformal and benign and conformal.get("contains_high_risk"):
+            hr_in = [c for c in conformal["set"] if c in HIGH_RISK]
+            triggers.append("conformal_high_risk_not_excluded")
+            why.append(f"The {round(100 * conformal['coverage_target'])}% conformal prediction set "
+                       f"{{{', '.join(conformal['set'])}}} still contains {', '.join(hr_in)}: "
+                       "malignancy cannot be ruled out at that confidence level.")
+        if self.policy.tau_flip and stability and stability.get("flip_rate", 0) >= self.policy.tau_flip:
+            triggers.append("unstable_prediction")
+            why.append(f"The diagnosis changes under small, neutral image changes "
+                       f"({', '.join(stability.get('switched_under') or [])}): the prediction is unstable.")
         if quality.get("status") == "WARN" and p_high >= 0.5 * thr:
             caution.append("degraded_image_borderline")
             why.append(f"Image quality is WARN and P(malignant or pre-malignant) {p_high:.2f} is borderline.")
