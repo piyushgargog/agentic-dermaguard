@@ -14,6 +14,22 @@ const TONE = { "AUTO TRIAGE": "ok", REFER: "warn", "RE-IMAGE": "bad",
   LOW: "ok", MODERATE: "warn", ELEVATED: "warn", HIGH: "bad", UNKNOWN: "none", ok: "ok", warn: "warn", fail: "bad" };
 const PRIORITY = { "RE-IMAGE": 0, REFER: 1, "AUTO TRIAGE": 2 };
 const DECIDED_BY = { R1: "A1", R2: "A5", R3: "A2", R4: "A6" };
+const TRIGGER_LABEL = {
+  model_disagreement: "models disagree",
+  conformal_high_risk_not_excluded: "cancer not ruled out (95% set)",
+  unstable_prediction: "unstable under small image changes",
+  lesion_suspicion_vs_benign: "lesion suspicious, prediction benign",
+  context_risk_vs_benign: "high-risk context, prediction benign",
+  low_confidence: "low confidence",
+  epistemic_uncertainty: "models uncertain",
+  evidence_conflict: "agents' evidence conflicts",
+  degraded_image_borderline: "degraded image, borderline risk",
+  unreliable_lesion_evidence: "lesion analysis unreliable",
+};
+const CAUTION_ONLY = new Set(["degraded_image_borderline", "unreliable_lesion_evidence"]);
+const triggerText = (t) => TRIGGER_LABEL[t] || t.replace(/_/g, " ");
+const withLabels = (s) => s.replace(/\b[a-z]+(?:_[a-z]+)+\b/g, (m) => TRIGGER_LABEL[m] || m);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const CHECK_LABEL = { blur: "Focus (blur)", exposure_dark: "Exposure, dark", exposure_bright: "Exposure, clipped",
   glare: "Glare", hair: "Hair / obstruction", fov: "Field of view" };
 
@@ -35,7 +51,9 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 const tag = (text, tone) => el("span", { class: `tag tag-${tone || TONE[text] || "none"}`, text });
-const num = (v, d = 3) => (typeof v === "number" ? v.toFixed(d) : String(v ?? "—"));
+const num = (v, d = 3) => (typeof v === "number" ? v.toFixed(d)
+  : Array.isArray(v) ? v.join(", ").replace(/_/g, " ") : String(v ?? "—"));
+const COUNT_FEATURES = new Set(["n_colors", "diameter_px"]);
 
 function showToast(text) {
   const t = $("toast");
@@ -120,7 +138,7 @@ function renderWorklist() {
   }
   const n = (d) => cases.filter((c) => c.result.triage.decision === d).length;
   $("counts").textContent = cases.length
-    ? `${cases.length} cases · ${n("AUTO TRIAGE")} auto · ${n("REFER")} refer · ${n("RE-IMAGE")} re-image` : "0 cases";
+    ? `${plural(cases.length, "case", "cases")} · ${n("AUTO TRIAGE")} auto · ${n("REFER")} refer · ${n("RE-IMAGE")} re\u2011image` : "0 cases";
   $("cases-empty").hidden = cases.length > 0;
 }
 
@@ -195,7 +213,7 @@ function renderReport(c) {
   dec.className = `verdict-decision ${TONE[decision]}`;
   dec.textContent = CODE[decision];
   $("r-pred").replaceChildren("Prediction ", el("span", { class: "mono", text: d.predicted_class }),
-    ` · ${d.class_name} · p = `, el("span", { class: "mono", text: num(d.confidence) }));
+    ` · ${d.class_name} · ensemble p = `, el("span", { class: "mono", text: num(d.confidence) }));
   const fired = (fin.rationale || r.triage.reasons || []).find((s) => /^R[1-4]:/.test(s)) || "";
   $("r-why").textContent = fired;
 
@@ -213,7 +231,7 @@ function renderReport(c) {
     chainCell("A4", "Context", ctx ? ctx.risk_indicator : "n/a",
       ctx ? (ctx.missing_fields.length ? `missing: ${ctx.missing_fields.join(", ")}` : "all fields present") : "agent not loaded", "warn", false),
     chainCell("A5", "Safety", safety ? safety.level : "n/a",
-      safety ? (safety.triggers.length ? safety.triggers.join(", ") : "no conflict") : "", TONE[decision], decidedBy === "A5"),
+      safety ? (safety.triggers.length ? safety.triggers.map(triggerText).join(", ") : "no conflict") : "", TONE[decision], decidedBy === "A5"),
     chainCell("A6", "Coordinator", CODE[decision], rule ? `rule ${rule}` : "", TONE[decision], decidedBy === "A6"));
 
   $("r-img").src = c.url;
@@ -259,9 +277,10 @@ function renderReport(c) {
   // A3
   sections.append(agentSection("A3", "Lesion analysis", lesion ? lesion.suspicion_level : null,
     ...(lesion
-      ? [kv(Object.entries(lesion.features || {}).filter(([k]) => k !== "contour").map(([k, v]) => [k.replace(/_/g, " "), num(v)])),
+      ? [kv(Object.entries(lesion.features || {}).filter(([k]) => k !== "contour")
+          .map(([k, v]) => [k.replace(/_/g, " "), COUNT_FEATURES.has(k) && typeof v === "number" ? String(Math.round(v)) : num(v)])),
         lesion.reliability_flags.length ? el("div", { class: "flag-list" }, ...lesion.reliability_flags.map((f) => tag(f, "warn"))) : null,
-        list(lesion.reasons || [])]
+        list((lesion.reasons || []).map((t) => t.replace(/_/g, " ")))]
       : [el("p", { class: "unavailable", text: "Lesion analysis agent not loaded in this build." })])));
 
   // A4
@@ -282,15 +301,19 @@ function renderReport(c) {
     : [];
   sections.append(agentSection("A5", "Safety review", safety ? safety.level : null,
     ...(safety
-      ? [safety.triggers.length ? el("div", { class: "flag-list" }, ...safety.triggers.map((t) => tag(t, safety.veto ? "bad" : "warn"))) : null,
-        list(safety.justification || [])]
+      ? [safety.triggers.length ? el("div", { class: "flag-list" }, ...safety.triggers.map((t) => {
+          const node = tag(triggerText(t), safety.veto && !CAUTION_ONLY.has(t) ? "bad" : "warn");
+          node.title = t;
+          return node;
+        })) : null,
+        list((safety.justification || []).map(withLabels))]
       : []),
     ...agreement));
 
   // A6
   const rejected = (fin.trace && fin.trace.rejected) || {};
   sections.append(agentSection("A6", "Coordinator decision", CODE[decision],
-    list((fin.rationale || r.triage.reasons || []).filter((s) => !s.startsWith("Not chosen")), true),
+    list((fin.rationale || r.triage.reasons || []).filter((s) => !s.startsWith("Not chosen")).map(withLabels), true),
     Object.keys(rejected).length
       ? table(["Not chosen", "Why"], Object.entries(rejected).map(([k, v]) => [tag(CODE[k], TONE[k]), v]))
       : null,
@@ -458,7 +481,7 @@ async function refreshAudit() {
     node.hidden = !a.enabled;
     if (!a.enabled) return;
     node.dataset.state = a.ok ? "" : "down";
-    node.textContent = a.ok ? `audit chain intact · ${a.n} entries` : `audit chain BROKEN at entry ${a.first_bad}`;
+    node.textContent = a.ok ? `audit chain intact · ${plural(a.n, "entry", "entries")}` : `audit chain BROKEN at entry ${a.first_bad}`;
     node.title = `head ${a.head}
 Merkle root ${a.merkle_root}`;
   } catch { /* the status bar already shows an unreachable server */ }

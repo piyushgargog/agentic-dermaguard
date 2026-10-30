@@ -8,8 +8,8 @@
   <meta name="theme-color" content="#F6F7F9" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0F141A" media="(prefers-color-scheme: dark)" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%231B2430%22/><circle cx=%2216%22 cy=%2216%22 r=%227%22 fill=%22none%22 stroke=%22white%22 stroke-width=%223%22/></svg>" />
-  <link rel="stylesheet" href="/static/clinical.css?v=2.5.0" />
-  <script src="/static/theme.js?v=2.5.0"></script>
+  <link rel="stylesheet" href="/static/clinical.css?v=2.6.2" />
+  <script src="/static/theme.js?v=2.6.2"></script>
 </head>
 <body>
   <header class="bar">
@@ -71,8 +71,8 @@
       <section class="panel" aria-labelledby="summary-title">
         <div class="panel-head"><h2 class="panel-title" id="summary-title">Run summary</h2></div>
         <form class="panel-body" id="summary-form" novalidate>
-          <div class="field"><label for="sub-file">Submission</label><input id="sub-file" type="file" accept=".csv,text/csv" /></div>
-          <div class="field"><label for="lab-file">Labels</label><input id="lab-file" type="file" accept=".csv,text/csv" /></div>
+          <div class="field field-stack"><label for="sub-file">Submission</label><input id="sub-file" type="file" accept=".csv,text/csv" /></div>
+          <div class="field field-stack"><label for="lab-file">Labels</label><input id="lab-file" type="file" accept=".csv,text/csv" /></div>
           <p class="hint">submission.csv (image_id, prediction, decision). Labels (image_id, label) are optional; without them only the counts are shown.</p>
           <button type="submit" class="btn btn-quiet" id="summary-btn" disabled>Summarize run</button>
           <p class="error" id="summary-error" role="alert" hidden></p>
@@ -191,6 +191,6 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script src="/static/app.js?v=2.5.0"></script>
+  <script src="/static/app.js?v=2.6.2"></script>
 </body>
 </html>
