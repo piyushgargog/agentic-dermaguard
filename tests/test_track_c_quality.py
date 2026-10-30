@@ -141,5 +141,23 @@ class TrackCQualityScriptsTest(unittest.TestCase):
             self.assertIn(col, flat.columns)
 
 
+class TestTiedThresholds(unittest.TestCase):
+    """A big tie at the percentile (most glare values 0, most fov values 100) must not
+    flag every image: the agent flags value >= warn (<= when lower is worse)."""
+
+    def test_tied_distributions_flag_near_target(self):
+        import importlib
+        sys.path.insert(0, str(ROOT / "scripts"))
+        cal = importlib.import_module("02_calibrate_quality")
+        rng = np.random.default_rng(0)
+        cases = [(np.r_[np.zeros(7580), rng.uniform(0.1, 5, 235)], True),
+                 (np.r_[np.full(7500, 100.0), rng.uniform(40, 99, 315)], False),
+                 (np.zeros(500), True), (np.full(500, 100.0), False)]
+        for values, hiw in cases:
+            warn, fail, _, _ = cal.propose_thresholds(values, hiw)
+            self.assertLessEqual(cal.flag_rate(values, warn, hiw), 10.0, (warn, hiw))
+            self.assertGreater((fail - warn) * (1 if hiw else -1), 0, (warn, fail, hiw))
+
+
 if __name__ == "__main__":
     unittest.main()

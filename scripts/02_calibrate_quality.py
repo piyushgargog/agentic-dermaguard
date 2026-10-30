@@ -78,38 +78,74 @@ def _metrics_one(job):
                 "error": f"{type(e).__name__}: {e}"}
 
 
+TARGET_PCT = {"warn": 5.0, "fail": 1.0}  # share of train images each tier should flag
+
+
+def flag_rate(values, thr, higher_is_worse):
+    """% of values the agent would flag at thr (it flags value >= thr, or <= when lower is worse)."""
+    return 100.0 * float(np.mean(values >= thr if higher_is_worse else values <= thr))
+
+
+def _untie(values, thr, higher_is_worse, target_pct):
+    """A large tie at the percentile (e.g. 97% of glare values == 0) would flag every tied
+    image. If thr flags more than 2x its target share, move it to the first observed value
+    strictly worse than the tie. Returns (thr, note); thr is None if no worse value exists."""
+    rate = flag_rate(values, thr, higher_is_worse)
+    if rate <= 2 * target_pct:
+        return thr, None
+    worse = values[values > thr] if higher_is_worse else values[values < thr]
+    if worse.size == 0:
+        return None, None
+    new = float(worse.min() if higher_is_worse else worse.max())
+    return new, (f"tie at {thr:.4g} flagged {rate:.1f}% of train; moved to first strictly "
+                 f"worse value {new:.4g} ({flag_rate(values, new, higher_is_worse):.1f}%)")
+
+
+def _round_worse(x, higher_is_worse):
+    """Round to 4 dp without crossing back onto the tied value."""
+    return (np.ceil if higher_is_worse else np.floor)(x * 1e4) / 1e4
+
+
 def propose_thresholds(values, higher_is_worse):
     """Percentile rule from the issue; returns (warn, fail, percentiles, note)."""
     p = {q: float(np.percentile(values, q)) for q in PERCENTILES}
-    if higher_is_worse:
-        warn, fail = p[95], p[99]
-    else:
-        warn, fail = p[5], p[1]
-    note = None
-    spread = p[99] - p[1]
-    if higher_is_worse and fail <= warn:  # degenerate distribution (e.g. glare p99 == 0)
-        if warn <= 0 and p[99] <= 0:
-            # Every train value is 0: warn = 0 would flag even a perfect image
-            # (the agent flags value >= warn), so floor both thresholds.
+    warn, fail = (p[95], p[99]) if higher_is_worse else (p[5], p[1])
+    sign = 1.0 if higher_is_worse else -1.0
+    notes = []
+    warn_u, n = _untie(values, warn, higher_is_worse, TARGET_PCT["warn"])
+    if warn_u is None:
+        # Every train value sits at the tie (e.g. all glare == 0): nothing is "worse" in train,
+        # so place both thresholds just beyond it, never on it.
+        v = warn
+        if higher_is_worse and v <= 0:
             warn, fail = 0.1, 1.0
-            note = ("degenerate distribution (all train values 0, p95 = p99 = 0); "
-                    "warn/fail floored to 0.1/1.0 so a zero value is not flagged")
         else:
+            step = max(0.05 * abs(v), 1.0)
+            warn, fail = v + sign * step, v + 2 * sign * step
+        notes.append(f"degenerate distribution (all train values at {v:.4g}); "
+                     f"warn/fail floored to {warn:.4g}/{fail:.4g} so that value is not flagged")
+    else:
+        warn = warn_u
+        if n:
+            notes.append(f"warn: {n}")
+        fail_u, n = _untie(values, fail, higher_is_worse, TARGET_PCT["fail"])
+        if fail_u is not None:
+            fail = fail_u
+            if n:
+                notes.append(f"fail: {n}")
+        if sign * (fail - warn) <= 0:  # fail must be strictly worse than warn
+            beyond = values[values > warn] if higher_is_worse else values[values < warn]
+            spread = p[99] - p[1]
             step = 0.1 * spread if spread > 0 else max(0.05 * abs(warn), 1.0)
-            fail = warn + step
-            note = (f"degenerate distribution (warn == fail == {warn:.4f}); "
-                    f"fail set to warn + {step:.4f} as a floor")
-    if not higher_is_worse and fail >= warn:
-        step = 0.1 * spread if spread > 0 else max(0.05 * abs(warn), 1.0)
-        fail = warn - step
-        note = (f"degenerate distribution (warn == fail == {warn:.4f}); "
-                f"fail set to warn - {step:.4f} as a floor")
-    warn, fail = round(warn, 4), round(fail, 4)
-    if higher_is_worse and fail <= warn:  # rounding collapsed the gap again
-        fail = round(warn + 0.0001, 4)
-    if not higher_is_worse and fail >= warn:
-        fail = round(warn - 0.0001, 4)
-    return warn, fail, p, note
+            fail = (float(beyond.max() if higher_is_worse else beyond.min()) if beyond.size
+                    else warn + sign * step)
+            if sign * (fail - warn) <= 0:
+                fail = warn + sign * step
+            notes.append(f"fail moved beyond warn to {fail:.4g}")
+    warn, fail = _round_worse(warn, higher_is_worse), _round_worse(fail, higher_is_worse)
+    if sign * (fail - warn) <= 0:  # rounding collapsed the gap
+        fail = round(warn + sign * 0.0001, 4)
+    return float(warn), float(fail), p, ("; ".join(notes) or None)
 
 
 def save_histogram(values, name, warn, fail, out_path):
