@@ -1,0 +1,12 @@
+{
+  "policy": {
+    "tau_risk": 0.059,
+    "temperature": 0.8166773488892185,
+    "tau_margin": 0.0,
+    "warn_risk_scale": 0.5,
+    "target_sensitivity": 0.95
+  },
+  "fit_on": "data/splits/val.csv",
+  "probs": "runs/effb0_s42/val_probs.csv",
+  "tta": false
+}
