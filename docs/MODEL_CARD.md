@@ -167,6 +167,9 @@ Per-class recall: akiec 0.8730, bcc 0.8614, bkl 0.7642, df 0.7826, mel 0.7617, n
 
 Tried and not adopted: logistic-regression stacking, 8-view rotation TTA, one-parameter logit
 adjustment (no gain).
+Metadata fusion into the 7-class prediction (train-fit multinomial prior over age band, sex and
+site, weight and class bias chosen out-of-fold): nested OOF accuracy 0.8831 / macro F1 0.8446 versus
+0.8852 / 0.8471 without it, so metadata is used only by A4 for triage, not for the prediction.
 
 **Level 2, six agents, out-of-fold (lesion-grouped 2-fold, `reports/level2_ablation.md`):** the
 prediction (and so accuracy / macro F1) is identical in every row; only the decision changes.
