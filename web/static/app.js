@@ -482,3 +482,91 @@ themeBtn.addEventListener("click", () => {
 const privacy = $("privacy-dialog");
 $("privacy-btn").addEventListener("click", () => privacy.showModal());
 privacy.addEventListener("click", (e) => { if (e.target === privacy) privacy.close(); });
+
+// ---------- capacity planner (GET /api/operating-curve) ----------
+// Planning only: the readouts come from the eval risk-coverage curve and never change the deployed
+// policy. The SVG is built with createElementNS + setAttribute (no inline style, no chart library).
+const SVGNS = "http://www.w3.org/2000/svg";
+let curve = null;
+
+function svgEl(name, attrs = {}, text) {
+  const node = document.createElementNS(SVGNS, name);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+const referRate = (p) => (typeof p.refer_rate === "number" ? p.refer_rate : 1 - p.coverage);
+const pct = (v) => `${(v * 100).toFixed(1)}%`;
+const perThousand = (v) => (typeof v === "number" ? String(Math.round(v * 1000)) : "—");
+
+// The safest point that fits the capacity: the most referrals that stay within it.
+function pickPoint(cap) {
+  const pts = curve.points;
+  const fits = pts.filter((p) => referRate(p) <= cap + 1e-9);
+  if (!fits.length) return { p: pts.reduce((a, b) => (referRate(b) < referRate(a) ? b : a)), fits: false };
+  const best = fits.reduce((a, b) => (referRate(b) > referRate(a) ||
+    (referRate(b) === referRate(a) && (b.selective_risk ?? 1) < (a.selective_risk ?? 1)) ? b : a));
+  return { p: best, fits: true };
+}
+
+function drawCurve(chosen) {
+  const svg = $("planner-svg");
+  svg.replaceChildren(svgEl("title", { id: "planner-svg-title" }, "Risk-coverage curve"));
+  const W = 360, H = 200, L = 44, R = 12, T = 12, B = 32;
+  const pts = curve.points.filter((p) => typeof p.selective_risk === "number").sort((a, b) => a.coverage - b.coverage);
+  if (!pts.length) return;
+  const target = 1 - (curve.deployed.target_auto_accuracy ?? 0.97);
+  const xs = pts.map((p) => p.coverage);
+  const x0 = Math.max(0, Math.min(...xs) - 0.02), x1 = Math.min(1, Math.max(...xs) + 0.02);
+  const y1 = Math.max(target, ...pts.map((p) => p.selective_risk)) * 1.15 || 0.05;
+  const sx = (v) => L + ((v - x0) / (x1 - x0 || 1)) * (W - L - R);
+  const sy = (v) => H - B - (v / y1) * (H - T - B);
+  svg.append(svgEl("line", { class: "pc-axis", x1: L, y1: H - B, x2: W - R, y2: H - B }),
+    svgEl("line", { class: "pc-axis", x1: L, y1: T, x2: L, y2: H - B }),
+    svgEl("line", { class: "pc-target", x1: L, y1: sy(target), x2: W - R, y2: sy(target) }),
+    svgEl("polyline", { class: "pc-line", points: pts.map((p) => `${sx(p.coverage)},${sy(p.selective_risk)}`).join(" ") }));
+  for (const p of pts) svg.append(svgEl("circle", { class: "pc-pt", cx: sx(p.coverage), cy: sy(p.selective_risk), r: 1.8 }));
+  const dep = curve.deployed.point;
+  if (typeof dep.selective_risk === "number")
+    svg.append(svgEl("circle", { class: "pc-deployed", cx: sx(dep.coverage), cy: sy(dep.selective_risk), r: 6 }));
+  if (typeof chosen.selective_risk === "number")
+    svg.append(svgEl("circle", { class: "pc-chosen", cx: sx(chosen.coverage), cy: sy(chosen.selective_risk), r: 4 }));
+  svg.append(svgEl("text", { class: "pc-label", x: L, y: H - 8 }, `AUTO_TRIAGE share ${pct(x0)}`),
+    svgEl("text", { class: "pc-label", x: W - R, y: H - 8, "text-anchor": "end" }, pct(x1)),
+    svgEl("text", { class: "pc-label", x: 4, y: T + 8 }, `err ${pct(y1)}`),
+    svgEl("text", { class: "pc-label", x: 4, y: H - B }, "0%"));
+}
+
+function renderPlanner() {
+  const cap = Number($("cap-range").value) / 100;
+  $("cap-out").textContent = `${Math.round(cap * 100)}%`;
+  const { p, fits } = pickPoint(cap);
+  const risk = typeof p.selective_risk === "number" ? p.selective_risk : null;
+  const target = curve.deployed.target_auto_accuracy;
+  const hr = typeof p.auto_high_risk === "number" && p.n ? p.auto_high_risk / p.n : null;
+  $("planner-warn").hidden = fits;
+  $("planner-warn").textContent = fits ? "" :
+    `Even with the low-confidence veto off, ${pct(referRate(p))} of cases leave AUTO_TRIAGE; showing that point.`;
+  $("planner-stats").replaceChildren(
+    stat("AUTO_TRIAGE", pct(p.coverage), `not auto: ${pct(referRate(p))}`),
+    stat("AUTO ACCURACY", risk === null ? "—" : (1 - risk).toFixed(3), `declared target ≥ ${target ?? "—"}`,
+      risk === null || target == null ? null : 1 - risk >= target ? "ok" : "warn"),
+    stat("WRONG AUTO / 1,000", risk === null ? "—" : perThousand(p.coverage * risk), "per 1,000 patients screened"),
+    stat("HIGH-RISK IN AUTO / 1,000", perThousand(hr), hr === null ? "column not in this curve file" : "mel, bcc or akiec auto-triaged"));
+  drawCurve(p);
+}
+
+async function loadPlanner() {
+  try {
+    const res = await fetch("/api/operating-curve");
+    if (!res.ok) return;  // no curve on this server: the dashboard works without the planner
+    curve = await res.json();
+    if (!curve.points || !curve.points.length) return;
+    $("planner-note").textContent = curve.note;
+    $("cap-range").value = String(Math.round(referRate(curve.deployed.point) * 100));
+    $("planner").hidden = false;
+    renderPlanner();
+  } catch { /* planner is optional */ }
+}
+$("cap-range").addEventListener("input", () => curve && renderPlanner());
+loadPlanner();

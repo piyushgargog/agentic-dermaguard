@@ -21,8 +21,9 @@ done
 echo "== building and starting the app"
 sudo docker build -t dermaguard .
 sudo docker rm -f dermaguard 2>/dev/null || true
+mkdir -p outputs/audit  # audit chain persists across restarts (owned by the host user, uid 1000)
 sudo docker run -d --name dermaguard --restart unless-stopped \
-  -p 127.0.0.1:8000:8000 -v "$PWD/runs:/app/runs:ro" dermaguard
+  -p 127.0.0.1:8000:8000 -v "$PWD/runs:/app/runs:ro" -v "$PWD/reports:/app/reports:ro" -v "$PWD/outputs:/app/outputs" dermaguard
 
 echo "== HTTPS via Caddy for $DOMAIN"
 sudo sed "s/{\$DOMAIN}/$DOMAIN/" deploy/Caddyfile | sudo tee /etc/caddy/Caddyfile >/dev/null

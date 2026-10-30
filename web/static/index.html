@@ -8,8 +8,8 @@
   <meta name="theme-color" content="#F6F7F9" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0F141A" media="(prefers-color-scheme: dark)" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%231B2430%22/><circle cx=%2216%22 cy=%2216%22 r=%227%22 fill=%22none%22 stroke=%22white%22 stroke-width=%223%22/></svg>" />
-  <link rel="stylesheet" href="/static/clinical.css?v=2.4.0" />
-  <script src="/static/theme.js?v=2.4.0"></script>
+  <link rel="stylesheet" href="/static/clinical.css?v=2.5.0" />
+  <script src="/static/theme.js?v=2.5.0"></script>
 </head>
 <body>
   <header class="bar">
@@ -106,6 +106,20 @@
               <tr><td class="mono">R4</td><td>Otherwise</td><td><span class="tag tag-ok">AUTO_TRIAGE</span></td></tr>
             </tbody>
           </table>
+          <!-- Capacity planner: filled from GET /api/operating-curve; stays hidden without the curve file -->
+          <section class="planner" id="planner" aria-labelledby="planner-title" hidden>
+            <h2 class="planner-title" id="planner-title">Capacity planner</h2>
+            <p class="hint" id="planner-note"></p>
+            <div class="field planner-field">
+              <label for="cap-range">Referral capacity, % of cases</label>
+              <input id="cap-range" type="range" min="0" max="100" step="1" value="35" />
+              <output id="cap-out" for="cap-range"></output>
+            </div>
+            <p class="error" id="planner-warn" role="status" hidden></p>
+            <div class="stats" id="planner-stats"></div>
+            <svg class="planner-svg" id="planner-svg" viewBox="0 0 360 200" role="img" aria-labelledby="planner-svg-title"><title id="planner-svg-title">Risk-coverage curve</title></svg>
+            <p class="hint" id="planner-legend">Filled dot: chosen capacity. Ring: deployed policy. Dashed line: declared AUTO_TRIAGE accuracy target.</p>
+          </section>
         </div>
       </section>
 
@@ -177,6 +191,6 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script src="/static/app.js?v=2.4.0"></script>
+  <script src="/static/app.js?v=2.5.0"></script>
 </body>
 </html>
