@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from .agents.diagnosis import DiagnosisAgent
-from .data import cache_view
+from .data import cache_short_side, cache_view
 from .io import load_rgb
 from .labels import CLASSES
 from .schemas import DiagnosisResult
@@ -45,10 +45,13 @@ class EnsembleDiagnosisAgent:
 
     def predict_probs(self, image) -> tuple[np.ndarray, list[np.ndarray]]:
         """image: PIL RGB (original). Returns (final probs, per-model probs)."""
-        img = cache_view(image)
+        views = {}  # one cache view per resolution (B3 @300 uses a larger cache than 224 px models)
         per_model = []
         for agent in self.agents:
-            x = agent.transform(img).unsqueeze(0)
+            side = cache_short_side(agent.meta["img_size"])
+            if side not in views:
+                views[side] = cache_view(image, side)
+            x = agent.transform(views[side]).unsqueeze(0)
             per_model.append(agent.predict_batch(x, tta=self.tta)[0].numpy().astype(float))
         p = np.mean(per_model, axis=0)
         if self.bias is not None:

@@ -1,12 +1,12 @@
 {
   "policy": {
-    "tau_risk": 0.105,
-    "temperature": 0.666696893345042,
+    "tau_risk": 0.142,
+    "temperature": 0.6157222814810027,
     "tau_margin": 0.0,
     "warn_risk_scale": 0.5,
     "target_sensitivity": 0.95
   },
   "fit_on": "data/splits/val.csv",
-  "probs": "runs/ens_b0_cnxt/val_probs_tta_biascorr.csv",
+  "probs": "runs/ens3/val_probs_tta_biascorr.csv",
   "tta": true
 }

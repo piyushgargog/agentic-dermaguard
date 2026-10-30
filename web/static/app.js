@@ -237,7 +237,9 @@ function renderCase(c) {
     text: `Checkpoint ${m.checkpoint_sha256.slice(0, 12)}…`,
   }));
   const agree = new Set(d.members.map((m) => m.predicted_class)).size === 1;
-  dText.push(para(agree ? "Both models agree on the top class." : "The models disagree on the top class; the ensemble averages them.", "dg-caption"));
+  const nModels = d.members.length;
+  dText.push(para(agree ? (nModels === 2 ? "Both models agree on the top class." : `All ${nModels} models agree on the top class.`)
+    : "The models disagree on the top class; the ensemble averages them.", "dg-caption"));
   agentMessage("Diagnosis Agent", dText, dSlips, "Models");
 
   // 3. Orchestrator: triage decision.

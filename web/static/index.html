@@ -91,7 +91,7 @@
           <p class="hero-demo-q">ISIC_0028445.jpg · a melanoma from the eval set</p>
           <div class="hero-demo-a">
             <span class="hero-demo-mark">AI</span>
-            <p>Image quality is fine<span class="cite cite-static">PASS</span>. The classifier leans to a benign nevus (0.46), but the probability of a malignant or pre-malignant lesion is 0.50 — above the referral threshold, so it is referred<span class="cite cite-static">REFER</span>.</p>
+            <p>Image quality is fine<span class="cite cite-static">PASS</span>. All three models lean to a benign nevus (0.60), but the probability of a malignant or pre-malignant lesion is 0.24 — above the referral threshold of 0.14, so it is referred<span class="cite cite-static">REFER</span>.</p>
           </div>
         </div>
         <label for="file-input" class="dropzone" id="dropzone" tabindex="0" role="button">
@@ -110,7 +110,7 @@
           </li>
           <li>
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8l4 4v12H8zM4 8v12h4" /></svg>
-            <span><strong>Two-model ensemble</strong> EfficientNet-B0 and ConvNeXt-T, trained on HAM10000</span>
+            <span><strong>Three-model ensemble</strong> EfficientNet-B0, ConvNeXt-T and EfficientNet-B3, trained on HAM10000</span>
           </li>
           <li>
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 12l2 2 4-4M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7z" /></svg>
@@ -125,7 +125,7 @@
         <div class="reading-card">
           <span class="spinner spinner-lg" aria-hidden="true"></span>
           <p class="reading-line" role="status"><span id="reading-name">Analyzing your image&hellip;</span></p>
-          <p class="reading-sub">Checking image quality, running both diagnosis models with test-time augmentation and applying the triage policy.</p>
+          <p class="reading-sub">Checking image quality, running all three diagnosis models with test-time augmentation and applying the triage policy.</p>
           <div class="reading-progress" aria-hidden="true"><span></span></div>
           <p class="reading-fact" id="reading-fact"></p>
         </div>

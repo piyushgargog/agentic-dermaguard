@@ -38,7 +38,7 @@ from dermaguard.labels import CLASS_NAMES, CLASSES, HIGH_RISK
 from dermaguard.triage import TriagePolicy
 
 STATIC = Path(__file__).resolve().parent / "static"
-DEFAULT_RUNS = ["runs/effb0_s42", "runs/convnext_t_s42"]
+DEFAULT_RUNS = ["runs/effb0_s42", "runs/convnext_t_s42", "runs/effb3_s42"]
 MAX_BYTES = int(float(os.environ.get("DERMAGUARD_MAX_MB", "15")) * 1024 * 1024)
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP", "BMP", "TIFF"}
 
@@ -120,13 +120,13 @@ def _gradcam_png(path) -> tuple[str | None, str | None]:
     try:
         from torchvision import transforms as T
 
-        from dermaguard.data import cache_view
+        from dermaguard.data import cache_short_side, cache_view
         from dermaguard.explain import gradcam, overlay
         from dermaguard.io import load_rgb
 
         agent = STATE["diagnosis"].explain_agent
-        img = cache_view(load_rgb(path))
         size = agent.meta["img_size"]
+        img = cache_view(load_rgb(path), cache_short_side(size))
         shown = T.Compose([T.Resize(round(size * 256 / 224)), T.CenterCrop(size)])(img)
         cam, k, _ = gradcam(agent.model, agent.transform(img).unsqueeze(0).to(agent.device))
         buf = io.BytesIO()
