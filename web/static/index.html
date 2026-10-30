@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#F6F7F9" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0F141A" media="(prefers-color-scheme: dark)" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%231B2430%22/><circle cx=%2216%22 cy=%2216%22 r=%227%22 fill=%22none%22 stroke=%22white%22 stroke-width=%223%22/></svg>" />
-  <link rel="stylesheet" href="/static/clinical.css?v=2.5.0" />
+  <link rel="stylesheet" href="/static/clinical.css?v=2.6.0" />
   <script src="/static/theme.js?v=2.5.0"></script>
 </head>
 <body>
@@ -125,11 +125,13 @@
 
       <!-- Report -->
       <article class="report" id="report" hidden>
+          <div class="print-head" id="print-head-case"></div>
         <section class="panel">
           <div class="report-head">
             <h2 id="r-id"></h2>
             <span class="meta" id="r-meta"></span>
             <div class="actions">
+                <button type="button" class="icon-btn" id="print-btn">Print report</button>
               <button type="button" class="icon-btn" id="export-btn">Export JSON</button>
             </div>
           </div>
@@ -162,10 +164,14 @@
 
       <!-- Run summary report -->
       <article class="report" id="summary" hidden>
+          <div class="print-head" id="print-head-summary"></div>
         <section class="panel">
           <div class="report-head">
             <h2 id="s-title">Run summary</h2>
             <span class="meta" id="s-meta"></span>
+            <div class="actions">
+                <button type="button" class="icon-btn" id="print-summary-btn">Print summary</button>
+          </div>
           </div>
           <div class="stats" id="s-stats"></div>
         </section>
@@ -191,6 +197,6 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script src="/static/app.js?v=2.5.0"></script>
+  <script src="/static/app.js?v=2.6.0"></script>
 </body>
 </html>
