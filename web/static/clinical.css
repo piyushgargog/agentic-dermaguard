@@ -222,3 +222,17 @@ dialog h2 { margin: 0 0 var(--s3); font-size: 16px; }
 .link.decided.s-warn { --state: var(--warn); }
 .link.decided.s-bad { --state: var(--bad); }
 .flag-list { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0 0 var(--s3); }
+
+/* ---------- run summary ---------- */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); border-top: 1px solid var(--rule); }
+.stat { padding: var(--s3) var(--s4); border-left: 1px solid var(--rule); min-width: 0; }
+.stat:first-child { border-left: 0; }
+.stat-label { font: 600 11px var(--mono); letter-spacing: 0.04em; color: var(--ink-3); }
+.stat-value { font: 600 22px var(--mono); margin-top: 4px; font-variant-numeric: tabular-nums; }
+.stat-note { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+.stat.s-ok .stat-value { color: var(--ok); }
+.stat.s-warn .stat-value { color: var(--warn); }
+.stat.s-bad .stat-value { color: var(--bad); }
+.matrix td.diag { font-weight: 700; background: var(--tint); }
+.matrix td.zero { color: var(--ink-3); }
+.agent .table + .hint { margin-top: var(--s3); }

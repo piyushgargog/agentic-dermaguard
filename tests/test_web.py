@@ -227,5 +227,56 @@ class WebAppTest(unittest.TestCase):
         self.assertNotIn("Traceback", r.text)
 
 
+    # -- run summary -----------------------------------------------------------
+    SUB = ("image_id,prediction,decision\nA,nv,AUTO_TRIAGE\nB,mel,AUTO_TRIAGE\n"
+           "C,nv,REFER\nD,bcc,RE_IMAGE\n")
+
+    def summary(self, sub, labels=None):
+        files = {"submission": ("submission.csv", sub.encode(), "text/csv")}
+        if labels is not None:
+            files["labels"] = ("labels.csv", labels.encode(), "text/csv")
+        return self.client.post("/api/run-summary", files=files)
+
+    def test_run_summary_counts_without_labels(self):
+        r = self.summary(self.SUB)
+        self.assertEqual(r.status_code, 200)
+        s = r.json()
+        self.assertTrue(s["valid"])
+        self.assertFalse(s["labelled"])
+        self.assertEqual(s["decisions"], {"AUTO_TRIAGE": 2, "REFER": 1, "RE_IMAGE": 1})
+        self.assertEqual(s["high_risk_predicted_auto"], 1)  # B: mel auto-triaged
+
+    def test_run_summary_with_labels_matches_report_math(self):
+        s = self.summary(self.SUB, "image_id,label\nA,nv\nB,nv\nC,mel\nD,bcc\n").json()
+        self.assertTrue(s["labelled"])
+        self.assertEqual(s["accuracy"], 0.5)
+        self.assertEqual(s["auto_triage"], {"n": 2, "correct": 1, "incorrect": 1})
+        self.assertEqual(s["high_risk_auto_triaged"], 0)  # C is mel but REFER
+        self.assertEqual(s["n_high_risk"], 2)
+        self.assertEqual(len(s["confusion_matrix"]), len(CLASSES))
+        self.assertEqual(s["per_class_errors"]["nv"]["top_confusion"], "mel")  # B: nv predicted mel
+        self.assertIsNone(s["per_class_errors"]["bcc"]["top_confusion"])
+
+    def test_run_summary_reports_format_problems(self):
+        s = self.summary("image_id,prediction,decision\nA,xyz,MAYBE\nA,nv,REFER\n").json()
+        self.assertFalse(s["valid"])
+        self.assertTrue(any("xyz" in p for p in s["problems"]))
+        self.assertTrue(any("MAYBE" in p for p in s["problems"]))
+        self.assertTrue(any("duplicate" in p for p in s["problems"]))
+        self.assertFalse(self.summary("id,pred\nA,nv\n").json()["valid"])
+
+    def test_run_summary_unlabelled_ids_and_bad_labels_csv(self):
+        s = self.summary(self.SUB, "image_id,label\nA,nv\n").json()
+        self.assertFalse(s["labelled"])
+        self.assertIn("no label", s["problems"][0])
+        self.assertEqual(self.summary(self.SUB, "image_id,foo\nA,nv\n").status_code, 422)
+
+    def test_run_summary_works_before_agents_load(self):
+        server.STATE.clear()
+        self.assertEqual(self.summary(self.SUB).status_code, 200)
+
+    def test_run_summary_empty_file_400(self):
+        self.assertEqual(self.summary("").status_code, 400)
+
 if __name__ == "__main__":
     unittest.main()

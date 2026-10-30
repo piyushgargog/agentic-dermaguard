@@ -5,6 +5,8 @@
   GET  /api/info      models, checkpoints, policy and disclaimer
   POST /api/analyze   multipart image -> quality report, ensemble diagnosis, triage
                       decision with reasons, Grad-CAM overlay (PNG data URL)
+  POST /api/run-summary  submission CSV (+ optional labels CSV) -> format checks, decision counts
+                      and, with labels, accuracy, macro F1, confusion matrix, class-wise errors
 
 Uploaded images are processed in memory/a temp file and never stored.
 Run:  uvicorn web.server:app --host 0.0.0.0 --port 8000
@@ -41,6 +43,7 @@ STATIC = Path(__file__).resolve().parent / "static"
 DEFAULT_RUNS = ["runs/effb0_s42", "runs/convnext_t_s42", "runs/effb3_s42"]
 MAX_BYTES = int(float(os.environ.get("DERMAGUARD_MAX_MB", "15")) * 1024 * 1024)
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP", "BMP", "TIFF"}
+MAX_CSV_BYTES = 2 * 1024 * 1024
 
 STATE: dict = {}
 LOCK = threading.Lock()  # torch inference is not re-entrant enough for concurrent requests
@@ -199,3 +202,28 @@ def analyze(file: UploadFile = File(...), case_id: str = Form(""), age: str = Fo
         "gradcam_model": gradcam_model,
         "disclaimer": DISCLAIMER,
     })
+
+
+def _read_csv_upload(upload: UploadFile, what: str) -> str:
+    data = upload.file.read(MAX_CSV_BYTES + 1)
+    if len(data) > MAX_CSV_BYTES:
+        raise HTTPException(413, f"The {what} is larger than 2 MB.")
+    if not data:
+        raise HTTPException(400, f"The {what} is empty.")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise HTTPException(415, f"The {what} is not a UTF-8 CSV file.")
+
+
+@app.post("/api/run-summary")
+def run_summary(submission: UploadFile = File(...), labels: UploadFile | None = File(None)):
+    """Demo numbers for a whole run. Needs no models, so it works while the agents load."""
+    from dermaguard.run_summary import summarize
+
+    sub = _read_csv_upload(submission, "submission CSV")
+    lab = _read_csv_upload(labels, "labels CSV") if labels is not None and labels.filename else None
+    try:
+        return summarize(sub, lab)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
