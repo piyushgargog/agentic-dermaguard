@@ -93,8 +93,16 @@ def health():
     return {"status": "ok", "agents_loaded": "diagnosis" in STATE, "version": __version__}
 
 
+def _require_agents() -> None:
+    """503 (not a 500 KeyError) when a request lands before lifespan loading
+    finished or after a failed load."""
+    if "diagnosis" not in STATE or "policy" not in STATE or "quality" not in STATE:
+        raise HTTPException(503, "Agents are not loaded yet; try again in a moment.")
+
+
 @app.get("/api/info")
 def info():
+    _require_agents()
     dx = STATE["diagnosis"]
     return {
         "version": __version__,
@@ -130,6 +138,7 @@ def _gradcam_png(path) -> tuple[str | None, str | None]:
 
 @app.post("/api/analyze")
 def analyze(file: UploadFile = File(...)):
+    _require_agents()
     data = file.file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(413, f"Image is larger than {MAX_BYTES // (1024 * 1024)} MB.")
@@ -139,6 +148,10 @@ def analyze(file: UploadFile = File(...)):
         with Image.open(io.BytesIO(data)) as im:
             fmt = im.format
             im.verify()
+    except Image.DecompressionBombError:
+        # A small file can declare enormous dimensions; PIL refuses to decode
+        # it. That is a size problem, not a server error.
+        raise HTTPException(413, "That image's dimensions are too large to process.")
     except (UnidentifiedImageError, OSError, SyntaxError, ValueError):
         raise HTTPException(415, "That file is not a readable image. Upload a JPEG or PNG dermoscopy image.")
     if fmt not in ALLOWED_FORMATS:
