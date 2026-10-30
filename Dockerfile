@@ -1,5 +1,5 @@
 # DermaGuard web app (CPU inference). Model weights are mounted at runtime, never baked in:
-#   docker run -d --restart unless-stopped -p 127.0.0.1:8000:8000 -v $PWD/runs:/app/runs:ro dermaguard
+#   docker run -d --restart unless-stopped -p 127.0.0.1:8000:8000 -v $PWD/runs:/app/runs:ro -v $PWD/reports:/app/reports:ro -v $PWD/outputs:/app/outputs dermaguard
 # Full EC2 + HTTPS steps: deploy/README.md
 FROM python:3.12-slim
 

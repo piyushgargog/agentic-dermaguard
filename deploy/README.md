@@ -36,7 +36,7 @@ The script checks every `model.pt` against its `model.sha256`, builds the CPU im
 ```bash
 cd agentic-dermaguard && git pull && sudo docker build -t dermaguard . \
   && sudo docker rm -f dermaguard && sudo docker run -d --name dermaguard --restart unless-stopped \
-     -p 127.0.0.1:8000:8000 -v "$PWD/runs:/app/runs:ro" dermaguard
+     -p 127.0.0.1:8000:8000 -v "$PWD/runs:/app/runs:ro" -v "$PWD/reports:/app/reports:ro" -v "$PWD/outputs:/app/outputs" dermaguard
 ```
 
 ## Checks

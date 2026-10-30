@@ -6,6 +6,7 @@
   POST /api/analyze   multipart image -> quality report, ensemble diagnosis, triage
                       decision with reasons, Grad-CAM overlay (PNG data URL)
   GET  /api/audit     verify the hash-chained audit trail of this server's decisions
+  GET  /api/operating-curve  risk-coverage curve + deployed point for the capacity planner (404 if absent)
   POST /api/run-summary  submission CSV (+ optional labels CSV) -> format checks, decision counts
                       and, with labels, accuracy, macro F1, confusion matrix, class-wise errors
 
@@ -48,6 +49,8 @@ DEFAULT_RUNS = ["runs/effb0_s42", "runs/convnext_t_s42", "runs/effb3_s42"]
 MAX_BYTES = int(float(os.environ.get("DERMAGUARD_MAX_MB", "15")) * 1024 * 1024)
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP", "BMP", "TIFF"}
 MAX_CSV_BYTES = 2 * 1024 * 1024
+# Risk-coverage curve written by scripts/18_fit_safety.py (committed copy first, local output second).
+CURVE_FILES = [ROOT / "reports" / "risk_coverage.csv", ROOT / "outputs" / "safety" / "risk_coverage.csv"]
 
 STATE: dict = {}
 LOCK = threading.Lock()  # torch inference is not re-entrant enough for concurrent requests
@@ -237,6 +240,38 @@ def audit_status():
     with LOCK:
         res = verify(STATE["audit"].entries)
     return {"enabled": True, **res, "system_sha256": STATE["audit"].system.get("sha256")}
+
+
+@app.get("/api/operating-curve")
+def operating_curve():
+    """Capacity planner data: the eval risk-coverage curve and the deployed operating point.
+    Planning only; it never changes the deployed safety policy. Needs no models."""
+    import csv
+    import json
+
+    path = next((p for p in CURVE_FILES if p.is_file()), None)
+    if path is None:
+        raise HTTPException(404, "No risk-coverage curve on this server (scripts/18_fit_safety.py writes it).")
+    points = []
+    with open(path, newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            pt = {}
+            for k, v in row.items():
+                try:
+                    pt[k] = float(v) if v not in ("", None) else None
+                except ValueError:
+                    pt[k] = None
+            if pt.get("coverage") is not None:
+                points.append(pt)
+    if not points:
+        raise HTTPException(404, "The risk-coverage curve file has no usable rows.")
+    policy = json.loads((ROOT / "configs" / "safety_policy.json").read_text())
+    tau = float(policy["policy"]["tau_margin"])
+    deployed = min(points, key=lambda p: abs((p.get("tau_margin") or 0.0) - tau))
+    return {"points": points, "source": path.name,
+            "deployed": {"tau_margin": tau, "target_auto_accuracy": policy.get("target_auto_accuracy"), "point": deployed},
+            "note": "Planning estimate from eval (scripts/18_fit_safety.py). It does not change the deployed policy; "
+                    "changing the policy is a documented refit (docs/PARAMETERS.md)."}
 
 
 @app.post("/api/run-summary")
