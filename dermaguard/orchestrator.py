@@ -51,11 +51,16 @@ def missing_quality(image_id: str, reason: str = "No quality report was produced
     ).validate().to_dict()
 
 
-def combine(quality, diagnosis, ground_truth: Optional[str] = None) -> CaseRecord:
-    """Level 1 combination of one image's agent outputs into a CaseRecord.
+def combine(quality, diagnosis, ground_truth: Optional[str] = None, policy=None) -> CaseRecord:
+    """Combine one image's agent outputs into a CaseRecord.
 
+    Level 1 (no policy): reliability from the quality status; provisional
+    decision is RE-IMAGE for unassessable cases, else None.
+    Level 2 (a fitted dermaguard.triage.TriagePolicy passed as `policy`):
+    provisional_decision and decision_reasons come from TriagePolicy.decide()
+    (RE-IMAGE / REFER / AUTO TRIAGE); reliability still follows Level 1.
     The image_id is taken from the agent outputs (they must agree when both
-    are present). Decision reasons come from the quality report's reasons.
+    are present).
     """
     q = _quality_dict(quality)
     d = _diagnosis_dict(diagnosis)
@@ -74,9 +79,12 @@ def combine(quality, diagnosis, ground_truth: Optional[str] = None) -> CaseRecor
     else:  # PASS
         reliability, decision = "reliable", None
 
+    if policy is not None:
+        decision, reasons, _numbers = policy.decide(q, d)
+
     return CaseRecord(
         image_id=image_id, quality=q, diagnosis=d, reliability=reliability,
-        provisional_decision=decision, decision_reasons=reasons,
+        provisional_decision=decision, decision_reasons=list(reasons),
         ground_truth=ground_truth,
     ).validate()
 
@@ -116,13 +124,14 @@ def load_quality_jsonl(path) -> dict:
 
 
 def combine_many(image_ids, quality_by_id: dict, diagnosis_by_id: dict,
-                 ground_truth_by_id: Optional[dict] = None) -> list[CaseRecord]:
+                 ground_truth_by_id: Optional[dict] = None, policy=None) -> list[CaseRecord]:
     """Combine a whole split, in the given order. Missing quality reports become
-    ERROR records and missing diagnoses stay None; nothing is dropped."""
+    ERROR records and missing diagnoses stay None; nothing is dropped. With a
+    fitted `policy`, every record also gets its Level 2 triage decision."""
     ground_truth_by_id = ground_truth_by_id or {}
     records = []
     for image_id in image_ids:
         quality = quality_by_id.get(image_id) or missing_quality(image_id)
         diagnosis = diagnosis_by_id.get(image_id)
-        records.append(combine(quality, diagnosis, ground_truth_by_id.get(image_id)))
+        records.append(combine(quality, diagnosis, ground_truth_by_id.get(image_id), policy=policy))
     return records
