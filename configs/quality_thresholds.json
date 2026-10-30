@@ -1,0 +1,79 @@
+{
+  "thresholds": {
+    "blur": {
+      "warn": 22.7526,
+      "fail": 15.5865
+    },
+    "exposure_dark": {
+      "warn": 52.3565,
+      "fail": 47.7713
+    },
+    "exposure_bright": {
+      "warn": 0.0101,
+      "fail": 0.5418
+    },
+    "glare": {
+      "warn": 0.0034,
+      "fail": 0.0655
+    },
+    "hair": {
+      "warn": 8.1499,
+      "fail": 16.2213
+    },
+    "fov": {
+      "warn": 99.7846,
+      "fail": 94.211
+    }
+  },
+  "calibration": {
+    "split": "train",
+    "n": 7762,
+    "n_total": 7762,
+    "n_errors": 0,
+    "percentiles": {
+      "blur": {
+        "p1": 15.5865,
+        "p5": 22.7526,
+        "p50": 49.5784,
+        "p95": 210.4017,
+        "p99": 458.692
+      },
+      "exposure_dark": {
+        "p1": 47.7714,
+        "p5": 52.3565,
+        "p50": 63.6187,
+        "p95": 75.264,
+        "p99": 80.6743
+      },
+      "exposure_bright": {
+        "p1": 0.0,
+        "p5": 0.0,
+        "p50": 0.0,
+        "p95": 0.01,
+        "p99": 0.5418
+      },
+      "glare": {
+        "p1": 0.0,
+        "p5": 0.0,
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0655
+      },
+      "hair": {
+        "p1": 0.007,
+        "p5": 0.0371,
+        "p50": 0.7409,
+        "p95": 8.1499,
+        "p99": 16.2213
+      },
+      "fov": {
+        "p1": 94.2111,
+        "p5": 99.7847,
+        "p50": 100.0,
+        "p95": 100.0,
+        "p99": 100.0
+      }
+    }
+  },
+  "notes": "Thresholds proposed by scripts/02_calibrate_quality.py from TRAIN-split percentiles only (higher-is-worse: warn=p95, fail=p99; lower-is-worse: warn=p5, fail=p1). No validation data was used and no quality accuracy is claimed (no quality ground truth exists). Adjustments made by the script itself: glare: warn: tie at 0 flagged 100.0% of train; moved to first strictly worse value 0.003333 (3.7%) HUMAN REVIEW (worst-24 montages, train only): hair and fov flag what they should (dense hair over the lesion; heavy vignette / tilted scope). Glare v1 (bright + desaturated) flagged pale, uniformly bright skin rather than specular highlights (worst-24 at 35-78% of FOV, none with real glare), so the detector was changed to also require a local white top-hat response (GLARE_KERNEL=15, GLARE_RESPONSE=0.10, mirroring the hair black-hat) and thresholds were recalibrated; worst-24 now shows small specular spots and reflective hairs. Blur (Laplacian variance) is confounded by texture: several worst-24 images are sharp but show plain smooth skin; kept as a known limitation. Percentile thresholds flag the worst 5%/1% of train per check by construction, not an absolute severity. Thresholds frozen before any val run."
+}

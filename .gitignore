@@ -25,3 +25,6 @@ __pycache__/
 venv/
 .vscode/
 .idea/
+
+# Local agent/tool state
+.claude/
