@@ -4,6 +4,9 @@ Inputs (defaults follow README / TASKS.md):
   --probs   runs/effb0_s42/val_probs.csv        (scripts/05 output, from Track A)
   --quality outputs/quality/val_quality.jsonl   (scripts/06 output, from Track C)
   --split   data/splits/val.csv                 (image_id, label, lesion_id, ...)
+  --policy  configs/triage_policy.json          (optional, fitted by scripts/10;
+            when given, provisional_decision + decision_reasons come from
+            TriagePolicy.decide - Level 2 triage in the pipeline, issue #16)
 Output:
   outputs/agent_outputs.jsonl - exactly one validated CaseRecord per val row,
   in split order. Missing quality reports become ERROR records and missing
@@ -12,6 +15,7 @@ Output:
 Usage:
   python scripts/07_orchestrate.py
   python scripts/07_orchestrate.py --probs <val_probs.csv> --quality <val_quality.jsonl>
+  python scripts/07_orchestrate.py --policy configs/triage_policy.json
 """
 
 import argparse
@@ -37,6 +41,8 @@ def main():
     ap.add_argument("--split", default=str(ROOT / "data/splits/val.csv"))
     ap.add_argument("--out", default=str(ROOT / "outputs/agent_outputs.jsonl"))
     ap.add_argument("--tta", action="store_true", help="use the tta_p_* probability columns")
+    ap.add_argument("--policy", default=None,
+                    help="fitted triage policy JSON (scripts/10 output); enables Level 2 decisions")
     ap.add_argument("--expected-count", type=int, default=None,
                     help="assert the output has exactly this many records (official val pack: 1942)")
     args = ap.parse_args()
@@ -59,7 +65,18 @@ def main():
         extra = ids - split_ids
         assert not extra, f"{name} contains {len(extra)} ids outside the split, e.g. {sorted(extra)[:5]}"
 
-    records = combine_many(image_ids, quality_by_id, diagnosis_by_id, ground_truth)
+    policy = None
+    if args.policy:
+        from dermaguard.triage import TriagePolicy
+        policy = TriagePolicy.load(args.policy)
+        fit_tta = json.loads(Path(args.policy).read_text()).get("tta")
+        if fit_tta is not None and bool(fit_tta) != args.tta:
+            raise SystemExit(f"policy was fit with tta={fit_tta} but --tta={args.tta}; "
+                             "use the same probability stream (thresholds are not transferable)")
+        print(f"triage policy: tau_risk={policy.tau_risk} temperature={policy.temperature} "
+              f"tau_margin={policy.tau_margin} warn_scale={policy.warn_risk_scale} ({args.policy})")
+
+    records = combine_many(image_ids, quality_by_id, diagnosis_by_id, ground_truth, policy=policy)
     for rec in records:
         rec.validate()
     if args.expected_count is not None:
@@ -73,6 +90,9 @@ def main():
 
     rel = Counter(r.reliability for r in records)
     qual = Counter(r.quality["status"] for r in records)
+    if policy is not None:
+        dec = Counter(r.provisional_decision for r in records)
+        print(f"  decisions:   {dict(dec)}")
     missing_q = sum(1 for i in image_ids if i not in quality_by_id)
     missing_d = sum(1 for i in image_ids if i not in diagnosis_by_id)
     print(f"wrote {out} ({len(records)} CaseRecords, split rows: {len(image_ids)})")

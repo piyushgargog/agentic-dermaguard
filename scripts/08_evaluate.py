@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 import numpy as np
 import pandas as pd
 
-from dermaguard.labels import CLASSES
+from dermaguard.labels import CLASSES, HIGH_RISK
 from dermaguard.metrics import evaluate, quality_stratified
 
 
@@ -96,7 +96,65 @@ def build_summary(m: dict) -> str:
             "",
             f"n = {d['n']}: accuracy {d['accuracy']:.4f}, balanced accuracy {d['balanced_accuracy']:.4f}, "
             f"macro F1 {d['macro_f1']:.4f}.",
+            "",
+            "## Headline: full val vs lesion-disjoint",
+            "",
+            "| Metric | Full val | Lesion-disjoint |",
+            "|---|---|---|",
+            f"| n | {full['n']} | {d['n']} |",
+            f"| Accuracy | {full['accuracy']:.4f} | {d['accuracy']:.4f} |",
+            f"| Balanced accuracy | {full['balanced_accuracy']:.4f} | {d['balanced_accuracy']:.4f} |",
+            f"| Macro F1 | {full['macro_f1']:.4f} | {d['macro_f1']:.4f} |",
+            f"| Melanoma sensitivity | {full['melanoma']['sensitivity']:.4f} | {d['melanoma']['sensitivity']:.4f} |"
+            if full["melanoma"]["sensitivity"] is not None and d["melanoma"]["sensitivity"] is not None
+            else "| Melanoma sensitivity | n/a | n/a |",
         ]
+    cm = full["confusion_matrix"]
+    lines += ["", "## Confusion matrix (rows = true, columns = predicted)", "",
+              "| true \\ pred | " + " | ".join(CLASSES) + " |",
+              "|" + "---|" * (len(CLASSES) + 1)]
+    for cls, row in zip(CLASSES, cm):
+        lines.append(f"| {cls} | " + " | ".join(str(int(v)) for v in row) + " |")
+    q = m.get("quality") or {}
+    if q:
+        lines += ["", "## Quality agent - flag rates per check", "",
+                  "| Check | n | Warn rate | Fail rate | Flagged rate |",
+                  "|---|---|---|---|---|"]
+        for name, r in sorted((q.get("per_check_flag_rates") or {}).items()):
+            lines.append(f"| {name} | {r['n']} | {r['warn_rate']:.3f} | {r['fail_rate']:.3f} | {r['flagged_rate']:.3f} |")
+        if q.get("flag_rate_by_class"):
+            lines += ["", "Flag rate by true class (status != PASS): " +
+                      ", ".join(f"{k} {v:.3f}" for k, v in sorted(q["flag_rate_by_class"].items()) if v is not None)]
+    bqs = m.get("by_quality_status") or {}
+    if bqs:
+        lines += ["", "## Diagnosis accuracy by quality status (agent agreement)", "",
+                  "| Quality status | n | Accuracy | Macro F1 | Mean confidence |",
+                  "|---|---|---|---|---|"]
+        for status in ("PASS", "WARN", "FAIL", "ERROR"):
+            s = bqs.get(status)
+            if s and s["n"]:
+                lines.append(f"| {status} | {s['n']} | {s['accuracy']:.4f} | {s['macro_f1']:.4f} | {s['mean_confidence']:.4f} |")
+    t = m.get("triage")
+    if t:
+        lines += ["", "## Level 2 triage", ""]
+        if t.get("n_decided"):
+            counts = ", ".join(f"{k} {v}" for k, v in sorted(t["decision_counts"].items()))
+            lines += [
+                f"- Decisions on val cases: {counts}",
+                f"- Referral rate: {t['referral_rate']:.3f}; RE-IMAGE rate: {t['reimage_rate']:.3f}; "
+                f"AUTO TRIAGE rate: {t['auto_triage_rate']:.3f}",
+                f"- High-risk sensitivity (not auto-triaged): {t['high_risk_sensitivity']:.4f}"
+                if t["high_risk_sensitivity"] is not None else "- High-risk sensitivity: n/a",
+                f"- AUTO TRIAGE NPV on val: {t['auto_triage_npv']:.4f} (missed high-risk: {t['missed_high_risk']})"
+                if t["auto_triage_npv"] is not None else "- AUTO TRIAGE NPV on val: n/a",
+            ]
+        oof = t.get("oof_from_triage_report")
+        if oof:
+            lines.append(
+                f"- Out-of-fold (scripts/10, lesion-grouped cross-fitting): AUTO TRIAGE NPV "
+                f"{oof['auto_triage_npv']:.4f}, high-risk sensitivity {oof['high_risk_sensitivity']:.4f}, "
+                f"referral rate {oof['referral_rate']:.3f}, missed high-risk {oof['missed_high_risk']}"
+                if oof["auto_triage_npv"] is not None else "- Out-of-fold triage report found, NPV n/a")
     lines += [
         "",
         "## Quality agent",
@@ -104,6 +162,12 @@ def build_summary(m: dict) -> str:
         "Quality results are descriptive only (counts and flag rates above, diagnosis "
         "metrics by quality status in metrics.json). No quality-agent accuracy is claimed, "
         "because no quality ground truth exists.",
+        "",
+        "## Limitations",
+        "",
+        "- Validation is a development set; the final ranking uses a hidden set with new image ids.",
+        "- Splits are lesion-disjoint by design; the lesion-disjoint subset above is the stricter read.",
+        "- This is a research prototype, not a clinically validated diagnostic device.",
         "",
     ]
     return "\n".join(lines)
@@ -201,6 +265,57 @@ def by_quality_check(cases, rows, probs, labels) -> dict:
     return out
 
 
+def triage_summary(cases, triage_report_path=None) -> dict | None:
+    """Level 2 triage section (issue #16): decision counts, referral rate,
+    high-risk sensitivity and AUTO TRIAGE NPV - measured on these cases when
+    they carry decisions (scripts/07 --policy), plus the out-of-fold numbers
+    from scripts/10's triage_report.json when that file exists."""
+    decided = [c for c in cases if c.get("provisional_decision")]
+    # Level 1 alone only ever assigns RE-IMAGE (FAIL/ERROR / missing diagnosis).
+    # AUTO TRIAGE / REFER can only come from a fitted policy, so the local
+    # Level 2 stats are computed only when at least one such decision exists;
+    # otherwise the cases carry no Level 2 result to measure.
+    if not any(c["provisional_decision"] in ("AUTO TRIAGE", "REFER") for c in decided):
+        decided = []
+    report_oof = None
+    if triage_report_path and Path(triage_report_path).exists():
+        rep = json.loads(Path(triage_report_path).read_text())
+        oof = rep.get("oof") or {}
+        report_oof = {
+            "source": str(triage_report_path),
+            "n": oof.get("n"),
+            "high_risk_sensitivity": oof.get("high_risk_sensitivity"),
+            "referral_rate": oof.get("referral_rate"),
+            "auto_triage_npv": oof.get("auto_triage_npv"),
+            "missed_high_risk": oof.get("missed_high_risk"),
+        }
+    if not decided and report_oof is None:
+        return None
+    out = {"oof_from_triage_report": report_oof}
+    if decided:
+        counts = dict(Counter(c["provisional_decision"] for c in decided))
+        n = len(decided)
+        labelled = [c for c in decided if c.get("ground_truth") is not None]
+        high = [c for c in labelled if c["ground_truth"] in HIGH_RISK]
+        auto = [c for c in labelled if c["provisional_decision"] == "AUTO TRIAGE"]
+        out.update({
+            "n_decided": n,
+            "decision_counts": counts,
+            "referral_rate": counts.get("REFER", 0) / n,
+            "reimage_rate": counts.get("RE-IMAGE", 0) / n,
+            "auto_triage_rate": counts.get("AUTO TRIAGE", 0) / n,
+            # A high-risk case counts as caught when it is NOT auto-triaged.
+            "high_risk_sensitivity": (
+                sum(1 for c in high if c["provisional_decision"] != "AUTO TRIAGE") / len(high)
+                if high else None),
+            "auto_triage_npv": (
+                sum(1 for c in auto if c["ground_truth"] not in HIGH_RISK) / len(auto)
+                if auto else None),
+            "missed_high_risk": sum(1 for c in auto if c["ground_truth"] in HIGH_RISK),
+        })
+    return out
+
+
 def quality_summary(cases) -> dict:
     """Descriptive quality stats (issue #4): status counts, per-check flag
     rates, and flag rate by true class. No quality accuracy is claimed."""
@@ -244,6 +359,8 @@ def main():
     ap.add_argument("--probs", default=None,
                     help="val_probs.csv from scripts/05; when given, the TTA stream is "
                          "evaluated side-by-side with the stream stored in the cases")
+    ap.add_argument("--triage-report", default=str(ROOT / "outputs/triage/triage_report.json"),
+                    help="scripts/10 output; its out-of-fold AUTO TRIAGE NPV joins the triage section")
     args = ap.parse_args()
 
     cases = load_cases(args.cases)
@@ -316,6 +433,7 @@ def main():
         "quality": quality_summary(cases),
         "by_quality_status": quality_stratified(statuses, labels, probs),
         "by_quality_check": by_quality_check(cases, rows, probs, labels),
+        "triage": triage_summary(cases, args.triage_report),
     }
     d_idx = [k for k, d in enumerate(disjoint) if d]
     if d_idx:
