@@ -119,7 +119,7 @@ function renderWorklist() {
   }
   const n = (d) => cases.filter((c) => c.result.triage.decision === d).length;
   $("counts").textContent = cases.length
-    ? `${cases.length} · AUTO ${n("AUTO TRIAGE")} · REFER ${n("REFER")} · RE_IMG ${n("RE-IMAGE")}` : "0 cases";
+    ? `${cases.length} cases · ${n("AUTO TRIAGE")} auto · ${n("REFER")} refer · ${n("RE-IMAGE")} re-image` : "0 cases";
   $("cases-empty").hidden = cases.length > 0;
 }
 
