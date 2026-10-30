@@ -20,6 +20,17 @@ Usage:
       [--policy configs/triage_policy.json] [--tta] [--limit N] \
       [--out-dir outputs/hidden]
 
+Level 2 event-day mode (issue #60; see docs/HIDDEN_RUNBOOK.md):
+  python scripts/12_run_hidden.py --images data/hidden --metadata <metadata.csv> \
+      --system --run runs/effb0_s42 runs/convnext_t_s42 runs/effb3_s42 \
+      --expected-count 200
+  -> outputs/hidden/submission.csv (image_id,prediction,decision),
+     outputs/hidden/case_records.jsonl (full SixAgentSystem records),
+     outputs/hidden/manifest.json (decision log); the submission is
+     validated in-process and the command exits non-zero if it is invalid.
+  python scripts/12_run_hidden.py --images data/hidden \
+      --validate outputs/hidden/submission.csv --expected-count 200
+
 Outputs (in --out-dir):
   case_records.jsonl  one validated CaseRecord per image (ground_truth null)
   predictions.jsonl   one prediction row per image (organizer-facing)
@@ -36,6 +47,7 @@ end (total + seconds per image).
 
 import argparse
 import csv
+import hashlib
 import json
 import math
 import sys
@@ -155,12 +167,147 @@ def write_outputs(records: list[dict], out_dir: Path) -> dict:
             "predictions_csv": out_dir / "predictions.csv"}
 
 
+CSV_DECISIONS = ("AUTO_TRIAGE", "REFER", "RE_IMAGE")
+SUBMISSION_HEADER = ["image_id", "prediction", "decision"]
+
+
+def load_metadata(path, image_index: dict) -> dict:
+    """Load the organizers' metadata CSV and verify its ids against the
+    image files BOTH ways (issue #60, step 1). Returns {image_id: row dict}
+    (row without the id column). A mismatch is a hard error: running with a
+    partial or shifted id set would silently corrupt the submission."""
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    if not rows or "image_id" not in rows[0]:
+        raise SystemExit(f"metadata CSV {path} must have an image_id column")
+    meta_ids = [r["image_id"] for r in rows]
+    if len(meta_ids) != len(set(meta_ids)):
+        raise SystemExit(f"metadata CSV {path} contains duplicate image_id values")
+    file_ids, meta_set = set(image_index), set(meta_ids)
+    if file_ids != meta_set:
+        only_files = sorted(file_ids - meta_set)[:5]
+        only_meta = sorted(meta_set - file_ids)[:5]
+        raise SystemExit(
+            f"metadata ids do not match image files: {len(file_ids)} files vs "
+            f"{len(meta_set)} metadata rows; only in files: {only_files}; "
+            f"only in metadata: {only_meta}")
+    return {r["image_id"]: {k: v for k, v in r.items() if k != "image_id"} for r in rows}
+
+
+def run_hidden_system(image_index: dict, system, metadata_by_id: dict | None = None) -> list[dict]:
+    """Level 2 mode: drive dermaguard.pipeline.SixAgentSystem per image.
+    The system is injected so this is testable without checkpoints; main()
+    passes the real SixAgentSystem. Every image yields one record."""
+    records = []
+    for image_id in sorted(image_index):
+        meta = (metadata_by_id or {}).get(image_id)
+        records.append(system.analyze(image_id, image_index[image_id], metadata=meta))
+    return records
+
+
+def write_submission(records: list[dict], out_dir: Path) -> dict:
+    """Level 2 outputs: full case records + the organizers' submission.csv
+    (header exactly image_id,prediction,decision, from each record's
+    csv_row produced by the coordinator)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    records_path = out_dir / "case_records.jsonl"
+    with open(records_path, "w", encoding="utf-8") as f:
+        for r in records:
+            f.write(json.dumps(r) + "\n")
+    submission_path = out_dir / "submission.csv"
+    with open(submission_path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(SUBMISSION_HEADER)
+        for r in records:
+            row = r["csv_row"]
+            w.writerow([row["image_id"], row["prediction"] or "", row["decision"]])
+    return {"records": records_path, "submission": submission_path}
+
+
+def validate_submission(submission_path, expected_ids: set | None = None,
+                        expected_count: int | None = None) -> list[str]:
+    """Issue #60 step 3 checks. Returns a list of problems (empty = valid):
+    exact header, row count, unique ids, id set equals the image files,
+    prediction in the 7 class codes, decision in the CSV decision set."""
+    problems = []
+    with open(submission_path, newline="", encoding="utf-8") as f:
+        rows = list(csv.reader(f))
+    if not rows or rows[0] != SUBMISSION_HEADER:
+        problems.append(f"header must be exactly {','.join(SUBMISSION_HEADER)}, "
+                        f"got {rows[0] if rows else 'EMPTY FILE'}")
+        return problems
+    data = rows[1:]
+    if expected_count is not None and len(data) != expected_count:
+        problems.append(f"expected {expected_count} rows, found {len(data)}")
+    ids = [r[0] for r in data if r]
+    if len(ids) != len(set(ids)):
+        problems.append("duplicate image_id values in submission")
+    if expected_ids is not None and set(ids) != set(expected_ids):
+        problems.append(f"id set differs from image files "
+                        f"({len(set(ids))} submission vs {len(set(expected_ids))} files)")
+    for r in data:
+        if len(r) != 3:
+            problems.append(f"row {r} does not have exactly 3 fields")
+            continue
+        if r[1] not in CLASSES:
+            problems.append(f"{r[0]}: prediction {r[1]!r} is not one of the 7 class codes")
+        if r[2] not in CSV_DECISIONS:
+            problems.append(f"{r[0]}: decision {r[2]!r} not in {CSV_DECISIONS}")
+    return problems
+
+
+def _sha256(path) -> str | None:
+    p = Path(path)
+    if not p.exists():
+        return None
+    h = hashlib.sha256()
+    h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+def build_manifest(mode: str, run_dirs: list, image_count: int, elapsed_s: float,
+                   submission_path, validation_problems: list,
+                   config_dir) -> dict:
+    """Decision log (issue #60, step 6): exactly which models and configs
+    produced the submission, with hashes, so the run is auditable."""
+    runs = []
+    for d in run_dirs:
+        ckpt = Path(d) / "model.pt"
+        runs.append({"run_dir": str(d), "checkpoint_sha256": _sha256(ckpt)})
+    cfg = Path(config_dir)
+    return {
+        "kind": "hidden_submission_manifest",
+        "mode": mode,
+        "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "n_images": image_count,
+        "elapsed_s": round(elapsed_s, 2),
+        "runs": runs,
+        "configs": {name: _sha256(cfg / name) for name in
+                    ("quality_thresholds.json", "triage_policy.json", "class_bias.json",
+                     "conformal.json", "safety_policy.json")},
+        "submission_csv": str(submission_path),
+        "submission_sha256": _sha256(submission_path),
+        "validation_problems": validation_problems,
+        "rule": "no supervised retraining on hidden images; predictions are never used as labels",
+    }
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--images", required=True, help="directory of hidden-set images (any layout)")
-    ap.add_argument("--run", required=True, nargs="+",
+    ap.add_argument("--metadata", default=None,
+                    help="organizers' metadata CSV; its image_id set must match the image files exactly")
+    ap.add_argument("--system", action="store_true",
+                    help="Level 2 mode: run dermaguard.pipeline.SixAgentSystem and write "
+                         "submission.csv (image_id,prediction,decision) + full case records")
+    ap.add_argument("--validate", default=None, metavar="CSV",
+                    help="validate an existing submission.csv against the checks and exit")
+    ap.add_argument("--expected-count", type=int, default=None,
+                    help="expected row count for validation (200 on event day)")
+    ap.add_argument("--run", nargs="+", default=[],
                     help="one or more model run dirs containing model.pt; several "
-                         "dirs are ensembled by equal-weight probability averaging")
+                         "dirs are ensembled by equal-weight probability averaging "
+                         "(required unless --validate is used)")
     ap.add_argument("--class-bias", default=None,
                     help="class-bias JSON from scripts/13 (configs/class_bias.json); "
                          "applied as log p + b in the stream it was fit on")
@@ -182,6 +329,58 @@ def main():
             raise SystemExit(f"--limit must be >= 1, got {args.limit}")
         image_index = dict(sorted(image_index.items())[:args.limit])
     print(f"{len(image_index)} images indexed under {args.images}")
+
+    if args.validate:
+        problems = validate_submission(args.validate, expected_ids=set(image_index),
+                                       expected_count=args.expected_count)
+        if problems:
+            print("SUBMISSION INVALID:")
+            for p in problems[:20]:
+                print(f"  - {p}")
+            raise SystemExit(1)
+        print(f"submission valid: {args.validate}")
+        return
+
+    if not args.run:
+        raise SystemExit("--run is required (one or more model run dirs)")
+
+    metadata_by_id = None
+    if args.metadata:
+        if not Path(args.metadata).exists():
+            raise SystemExit(f"metadata CSV not found: {args.metadata}")
+        metadata_by_id = load_metadata(args.metadata, image_index)
+        print(f"metadata verified: {len(metadata_by_id)} ids match the image files exactly")
+
+    if args.system:
+        for run_dir in args.run:
+            if not (Path(run_dir) / "model.pt").exists():
+                raise SystemExit(f"checkpoint not found: {Path(run_dir) / 'model.pt'} "
+                                 "(pass --run with the trained model dirs)")
+        from dermaguard.pipeline import SixAgentSystem
+        system = SixAgentSystem(list(args.run))
+        print(f"SixAgentSystem agents: {system.agents_available}")
+        t0 = time.perf_counter()
+        records = run_hidden_system(image_index, system, metadata_by_id)
+        elapsed = time.perf_counter() - t0
+        paths = write_submission(records, Path(args.out_dir))
+        problems = validate_submission(paths["submission"], expected_ids=set(image_index),
+                                       expected_count=args.expected_count)
+        manifest = build_manifest("level2-system", list(args.run), len(records), elapsed,
+                                  paths["submission"], problems, ROOT / "configs")
+        manifest_path = Path(args.out_dir) / "manifest.json"
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        dec = Counter(r["csv_row"]["decision"] for r in records)
+        print(f"wrote {paths['records']} ({len(records)} full case records)")
+        print(f"wrote {paths['submission']} + {manifest_path}")
+        print(f"  decisions: {dict(dec)}")
+        print(f"  timing: {elapsed:.1f}s total, {elapsed / max(len(records), 1):.3f}s per image")
+        if problems:
+            print("SUBMISSION INVALID:")
+            for p in problems[:20]:
+                print(f"  - {p}")
+            raise SystemExit(1)
+        print("submission validation: PASS")
+        return
 
     thresholds_path = Path(args.quality_thresholds)
     if not thresholds_path.exists():
