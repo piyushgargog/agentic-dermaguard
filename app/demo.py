@@ -91,10 +91,18 @@ def run_pipeline(image_path, thresholds_path=DEFAULT_THRESHOLDS, model_path=None
         try:  # Grad-CAM only makes sense with the real model
             from dermaguard.explain import gradcam, overlay
 
-            img = load_rgb(image_path)
+            from torchvision import transforms as T
+
+            from dermaguard.data import cache_view
+
+            # Same pixels the model saw (cache preprocessing + center crop), so the
+            # heatmap lines up with the image it is drawn on.
+            img = cache_view(load_rgb(image_path))
+            size = dx_agent.meta["img_size"]
+            shown = T.Compose([T.Resize(round(size * 256 / 224)), T.CenterCrop(size)])(img)
             x = dx_agent.transform(img).unsqueeze(0).to(dx_agent.device)
             cam, _, _ = gradcam(dx_agent.model, x)
-            out["gradcam_png"] = overlay(img, cam)
+            out["gradcam_png"] = overlay(shown, cam)
         except Exception as e:
             out["gradcam_error"] = f"{type(e).__name__}: {e}"
     else:
@@ -123,7 +131,9 @@ def main():
     if up is None:
         st.info("Upload an image to run the quality check, diagnosis and triage.")
         return
-    tmp = Path(up.name)
+    import tempfile
+
+    tmp = Path(tempfile.mkdtemp()) / Path(up.name).name  # never write uploads into the repo
     tmp.write_bytes(up.getvalue())
     result = run_pipeline(tmp)
     st.image(str(tmp), caption=result["image_id"], width=400)
