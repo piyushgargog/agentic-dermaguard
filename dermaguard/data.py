@@ -46,14 +46,29 @@ def load_split(csv_path, image_dirs=None) -> pd.DataFrame:
     return df
 
 
+def _cache_resize(img: Image.Image) -> Image.Image:
+    w, h = img.size
+    s = CACHE_SHORT_SIDE / min(w, h)
+    return img.resize((round(w * s), round(h * s)), Image.BICUBIC)
+
+
+def cache_view(img: Image.Image) -> Image.Image:
+    """The exact pixels the model was trained and evaluated on: 256px short-side bicubic
+    resize + JPEG q95 round trip, as written by build_cache. Single-image inference must
+    use this too, or predictions drift from the val numbers (train/serve skew)."""
+    import io
+
+    buf = io.BytesIO()
+    _cache_resize(img).save(buf, format="JPEG", quality=95)
+    buf.seek(0)
+    return Image.open(buf).convert("RGB")
+
+
 def _cache_one(args):
     src, dst = args
     if os.path.exists(dst):
         return dst
-    img = load_rgb(src)
-    w, h = img.size
-    s = CACHE_SHORT_SIDE / min(w, h)
-    img.resize((round(w * s), round(h * s)), Image.BICUBIC).save(dst, quality=95)
+    _cache_resize(load_rgb(src)).save(dst, quality=95)
     return dst
 
 
