@@ -138,7 +138,7 @@ def _gradcam_png(path) -> tuple[str | None, str | None]:
 
 
 @app.post("/api/analyze")
-def analyze(file: UploadFile = File(...), age: str = Form(""), sex: str = Form(""),
+def analyze(file: UploadFile = File(...), case_id: str = Form(""), age: str = Form(""), sex: str = Form(""),
             localization: str = Form("")):
     _require_agents()
     data = file.file.read(MAX_BYTES + 1)
@@ -160,7 +160,8 @@ def analyze(file: UploadFile = File(...), age: str = Form(""), sex: str = Form("
         raise HTTPException(415, f"Unsupported image format ({fmt}). Use JPEG or PNG.")
 
     name = Path(file.filename or "image").name[:120]
-    image_id = Path(name).stem or "image"
+    clean_id = "".join(ch for ch in case_id.strip() if ch.isalnum() or ch in "-_.")[:60]
+    image_id = clean_id or Path(name).stem or "image"
     t0 = time.perf_counter()
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / f"upload.{fmt.lower()}"

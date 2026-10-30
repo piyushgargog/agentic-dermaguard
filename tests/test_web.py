@@ -122,19 +122,20 @@ class WebAppTest(unittest.TestCase):
         self.assertEqual(self.client.get("/api/nope").status_code, 404)
         self.assertEqual(self.client.get("/api/analyze").status_code, 405)
 
-    # -- DocuLens parity anchors + headers ----------------------------------
-    def test_index_serves_doculens_structure(self):
+    # -- dashboard structure + headers ---------------------------------------
+    def test_index_serves_dashboard_structure(self):
         r = self.client.get("/")
         self.assertEqual(r.status_code, 200)
-        for anchor in ("topbar", "theme-btn", "dropzone", "chat-view", "doc-list",
-                       "privacy-dialog", "toasts", "footer"):
-            self.assertIn(anchor, r.text, f"missing parity anchor: {anchor}")
+        for anchor in ("intake", "case-id", "age", "sex", "site", "run-btn", "cases", "r-chain",
+                       "r-agents", "theme-btn", "privacy-dialog"):
+            self.assertIn(f'id="{anchor}"', r.text, f"missing dashboard element: {anchor}")
+        self.assertNotIn('style="', r.text, "inline styles are blocked by the CSP")
         self.assertEqual(r.headers["x-frame-options"], "DENY")
         self.assertIn("content-security-policy", r.headers)
         self.assertEqual(r.headers["x-content-type-options"], "nosniff")
 
     def test_static_assets_served(self):
-        for asset in ("/static/style.css", "/static/theme.js", "/static/app.js",
+        for asset in ("/static/clinical.css", "/static/theme.js", "/static/app.js",
                       "/static/fonts/inter-variable.woff2"):
             self.assertEqual(self.client.get(asset).status_code, 200, asset)
 
