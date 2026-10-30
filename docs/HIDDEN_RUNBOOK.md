@@ -118,7 +118,10 @@ Piyush if it is not 0. Never hand-edit the CSV.
 python scripts/20_verify_audit.py --chain outputs/hidden/audit_chain.jsonl     --records outputs/hidden/case_records.jsonl --images data/hidden
 ```
 It must print `AUDIT CHAIN INTACT`. Compare `sha256sum outputs/hidden/submission.csv`
-with the second operator's (#78); upload only when both match.
+with the second operator's (#78); upload only when both match. If it does
+not print INTACT, STOP — do not upload, do not commit the manifest; find
+the first bad entry it names and tell Piyush. (Demo version of the same
+check: `--tamper-demo` on the chain file, see `docs/DEMO_SCRIPT.md`.)
 
 **Decision log: commit it BEFORE the upload (step 6)**
 ```bash
@@ -251,4 +254,8 @@ only then is the single CSV submitted. Nobody submits on their own.
 - [x] Runner determinism on recorded probabilities (issue #78, sha256 d672950f…).
 - [x] Real-model run on the laptop: validation PASS, audit chain INTACT, 1.98 s/image idle (00:26), 6.44 s/image with the CPU shared (04:22).
 - [ ] Second-operator reproduction of the real pack: sha256 must equal dd7de3ff… (issue #78).
-- [ ] 31 Oct 10:00 AM: full run, upload, manifest committed.
+- [x] Audit chain verified on a real run + tamper demo rehearsed
+      (issue #87): INTACT, root matched the manifest, tampered decision
+      detected at the entry, the next link, and the Merkle root.
+- [ ] 31 Oct 10:00 AM: full run, audit verify (INTACT), manifest
+      committed BEFORE upload, upload.
