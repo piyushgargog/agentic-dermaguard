@@ -15,7 +15,7 @@ import pandas as pd
 import torch
 
 from dermaguard.agents.diagnosis import DiagnosisAgent
-from dermaguard.data import LesionDataset, build_cache, load_split
+from dermaguard.data import LesionDataset, build_cache, cache_short_side, load_split
 from dermaguard.labels import CLASSES
 
 
@@ -30,7 +30,8 @@ def main():
     args = ap.parse_args()
 
     agent = DiagnosisAgent.load(Path(args.run) / "model.pt")
-    df = build_cache(load_split(args.split, args.image_dirs), args.cache, args.workers)
+    df = build_cache(load_split(args.split, args.image_dirs), args.cache, args.workers,
+                     cache_short_side(agent.meta["img_size"]))
     dl = torch.utils.data.DataLoader(LesionDataset(df, agent.transform), batch_size=128,
                                      num_workers=args.workers, shuffle=False)
     plain, tta = [], []
