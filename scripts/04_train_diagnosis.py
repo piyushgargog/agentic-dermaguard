@@ -27,7 +27,7 @@ import torch
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, f1_score
 
 from dermaguard.agents.diagnosis import build_model, sha256_file
-from dermaguard.data import LesionDataset, build_cache, build_transforms, load_split
+from dermaguard.data import LesionDataset, build_cache, build_transforms, cache_short_side, load_split
 from dermaguard.labels import CLASSES
 
 
@@ -95,8 +95,9 @@ def main():
     print(f"train={len(train_df)} val={len(val_df)}")
 
     t = time.time()
-    train_df = build_cache(train_df, args.cache, cfg["num_workers"])
-    val_df = build_cache(val_df, args.cache, cfg["num_workers"])
+    short = cache_short_side(cfg["img_size"])
+    train_df = build_cache(train_df, args.cache, cfg["num_workers"], short)
+    val_df = build_cache(val_df, args.cache, cfg["num_workers"], short)
     print(f"cache ready in {time.time() - t:.0f}s")
 
     dl_kw = dict(num_workers=cfg["num_workers"], pin_memory=device == "cuda",

@@ -46,37 +46,47 @@ def load_split(csv_path, image_dirs=None) -> pd.DataFrame:
     return df
 
 
-def _cache_resize(img: Image.Image) -> Image.Image:
+def cache_short_side(img_size: int) -> int:
+    """Cache resolution for a model input size: 256 for 224 px models (unchanged), larger
+    for bigger inputs so e.g. a 300 px model is not trained on upsampled pixels."""
+    return max(CACHE_SHORT_SIDE, round(img_size * 256 / 224))
+
+
+def _cache_resize(img: Image.Image, short_side: int = CACHE_SHORT_SIDE) -> Image.Image:
     w, h = img.size
-    s = CACHE_SHORT_SIDE / min(w, h)
+    s = short_side / min(w, h)
     return img.resize((round(w * s), round(h * s)), Image.BICUBIC)
 
 
-def cache_view(img: Image.Image) -> Image.Image:
-    """The exact pixels the model was trained and evaluated on: 256px short-side bicubic
+def cache_view(img: Image.Image, short_side: int = CACHE_SHORT_SIDE) -> Image.Image:
+    """The exact pixels the model was trained and evaluated on: short-side bicubic
     resize + JPEG q95 round trip, as written by build_cache. Single-image inference must
     use this too, or predictions drift from the val numbers (train/serve skew)."""
     import io
 
     buf = io.BytesIO()
-    _cache_resize(img).save(buf, format="JPEG", quality=95)
+    _cache_resize(img, short_side).save(buf, format="JPEG", quality=95)
     buf.seek(0)
     return Image.open(buf).convert("RGB")
 
 
 def _cache_one(args):
-    src, dst = args
+    src, dst, short_side = args
     if os.path.exists(dst):
         return dst
-    _cache_resize(load_rgb(src)).save(dst, quality=95)
+    _cache_resize(load_rgb(src), short_side).save(dst, quality=95)
     return dst
 
 
-def build_cache(df: pd.DataFrame, cache_dir, workers: int = 4) -> pd.DataFrame:
-    """Pre-resize to a 256px short side once; removes the JPEG decode bottleneck."""
+def build_cache(df: pd.DataFrame, cache_dir, workers: int = 4,
+                short_side: int = CACHE_SHORT_SIDE) -> pd.DataFrame:
+    """Pre-resize to a fixed short side once; removes the JPEG decode bottleneck.
+    Non-default sizes go to a subfolder so they never mix with the 256 px cache."""
     cache_dir = Path(cache_dir)
+    if short_side != CACHE_SHORT_SIDE:
+        cache_dir = cache_dir / f"s{short_side}"
     cache_dir.mkdir(parents=True, exist_ok=True)
-    jobs = [(p, str(cache_dir / f"{i}.jpg")) for i, p in zip(df["image_id"], df["path"])]
+    jobs = [(p, str(cache_dir / f"{i}.jpg"), short_side) for i, p in zip(df["image_id"], df["path"])]
     with ProcessPoolExecutor(workers) as ex:
         out = list(ex.map(_cache_one, jobs, chunksize=64))
     df = df.copy()
