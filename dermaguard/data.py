@@ -33,14 +33,16 @@ def index_images(dirs) -> dict:
 def load_split(csv_path, image_dirs=None) -> pd.DataFrame:
     """Read a normalized split CSV (image_id,label,lesion_id,...) and resolve paths."""
     df = pd.read_csv(csv_path)
-    assert set(df["label"]) <= set(CLASSES), set(df["label"]) - set(CLASSES)
+    has_label = "label" in df.columns  # unlabeled (hidden test) splits are allowed
+    if has_label:
+        assert set(df["label"]) <= set(CLASSES), set(df["label"]) - set(CLASSES)
     if image_dirs:
         index = index_images(image_dirs)
         missing = [i for i in df["image_id"] if i not in index]
         if missing:
             raise FileNotFoundError(f"{len(missing)} images not found, e.g. {missing[:5]}")
         df["path"] = df["image_id"].map(index)
-    df["y"] = df["label"].map(CLASS_TO_IDX)
+    df["y"] = df["label"].map(CLASS_TO_IDX) if has_label else -1
     return df
 
 

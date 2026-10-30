@@ -49,8 +49,10 @@ def main():
 
     dest = Path(args.out or Path(args.run) / f"{Path(args.split).stem}_probs.csv")
     out.to_csv(dest, index=False)
-    acc = (out["pred"] == df["label"].values).mean()
-    print(f"wrote {dest} ({len(out)} rows); quick sanity acc={acc:.4f} (full metrics: scripts/08)")
+    print(f"wrote {dest} ({len(out)} rows)")
+    if "label" in df.columns:
+        acc = (out["pred"] == df["label"].values).mean()
+        print(f"quick sanity acc={acc:.4f} (full metrics: scripts/08)")
 
 
 if __name__ == "__main__":
