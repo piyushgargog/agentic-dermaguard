@@ -18,15 +18,69 @@ IMG_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 CACHE_SHORT_SIDE = 256
 
 
+def normalize_image_id(raw) -> str:
+    """Canonical image id for a metadata value or a filename (issue #98).
+
+    Metadata packs are inconsistent: ids arrive as "ISIC_001", "ISIC_001.jpg"
+    or "images/ISIC_001.JPG". All denote the file whose stem is "ISIC_001",
+    so: trim whitespace, drop any directory part, and drop ONE trailing
+    image extension (case-insensitive). Anything else is kept verbatim —
+    "my.image.name.jpg" keeps its inner dots ("my.image.name"), and an id
+    with a non-image suffix ("ISIC_001.tar") is not silently mangled."""
+    s = str(raw or "").strip().replace("\\", "/")
+    name = s.rsplit("/", 1)[-1]
+    stem, dot, ext = name.rpartition(".")
+    if dot and stem and f".{ext.lower()}" in _ID_EXTS:
+        return stem
+    return name
+
+
+# Extensions stripped from a metadata id by normalize_image_id: the indexable
+# image types plus .webp, which organizers may use even though this pipeline
+# does not index webp files itself (issue #98 lists it for metadata ids).
+_ID_EXTS = IMG_EXTS | {".webp"}
+
+# Windows/macOS shell artefacts that are never dataset samples (issue #98).
+_OS_FILES = {".ds_store", "thumbs.db", "desktop.ini"}
+
+
+def is_os_junk(path) -> bool:
+    """True for OS archive artefacts that are never dataset samples
+    (issue #98): anything under a __MACOSX directory, .DS_Store / Thumbs.db /
+    desktop.ini, AppleDouble sidecars ("._<name>") and hidden dotfiles. A
+    macOS-made zip of a data pack is full of these; treating them as images
+    pollutes the index and can shadow real files."""
+    p = Path(path)
+    if "__MACOSX" in p.parts:
+        return True
+    return p.name.lower() in _OS_FILES or p.name.startswith("._") or p.name.startswith(".")
+
+
 def index_images(dirs) -> dict:
-    """Map image_id (file stem) -> path for every image under the given directories."""
+    """Map image_id (file stem) -> path for every image under the given directories.
+
+    OS junk (see is_os_junk) is skipped. Two DIFFERENT files with the same
+    stem are a data error, never a silent first-wins merge: the walk is
+    sorted (deterministic on every filesystem) and a collision raises
+    ValueError naming every conflicting stem and its paths (issue #98)."""
     index = {}
+    conflicts = {}
     for d in dirs:
-        for root, _, files in os.walk(d):
-            for f in files:
+        for root, subdirs, files in os.walk(d):
+            subdirs.sort()
+            for f in sorted(files):
                 p = Path(root) / f
-                if p.suffix.lower() in IMG_EXTS:
-                    index.setdefault(p.stem, str(p))
+                if p.suffix.lower() not in IMG_EXTS or is_os_junk(p):
+                    continue
+                prev = index.get(p.stem)
+                if prev is not None and prev != str(p):
+                    conflicts.setdefault(p.stem, [prev]).append(str(p))
+                else:
+                    index[p.stem] = str(p)
+    if conflicts:
+        detail = "; ".join(
+            f"{stem}: {' vs '.join(paths)}" for stem, paths in sorted(conflicts.items()))
+        raise ValueError(f"duplicate image file stems (same id, different files): {detail}")
     return index
 
 
