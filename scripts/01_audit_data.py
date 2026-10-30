@@ -87,35 +87,45 @@ def normalize(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+THUMB = (32, 24)
+# Mean abs pixel difference (0-255) on 32x24 RGB thumbnails below which two images are
+# treated as the same picture (re-encoded/resized copy). A 64-bit dHash (Hamming <= 4) was
+# tried first and flagged 8,767 pairs on the organizer split that were visually different
+# lesions; unrelated-but-similar nevi there sit at MAD >= 4.6.
+NEAR_DUP_MAD = 3.0
+
+
 def inspect_image(path):
-    """md5 + full decode + 64-bit dHash. Returns a dict (never raises)."""
+    """md5 + full decode + small RGB thumbnail. Returns a dict (never raises)."""
     try:
         data = Path(path).read_bytes()
         md5 = hashlib.md5(data).hexdigest()
         with Image.open(path) as im:
             im.load()
             size, mode = im.size, im.mode
-            g = np.asarray(im.convert("L").resize((9, 8), Image.BILINEAR), dtype=np.int16)
-        bits = (g[:, 1:] > g[:, :-1]).flatten()
-        dhash = int("".join("1" if b else "0" for b in bits), 2)
-        # hex string: a 64-bit int would become a lossy float in pandas next to None
-        return {"md5": md5, "w": size[0], "h": size[1], "mode": mode, "dhash": f"{dhash:016x}", "error": None}
+            thumb = np.asarray(im.convert("RGB").resize(THUMB, Image.BILINEAR), dtype=np.uint8).tobytes()
+        return {"md5": md5, "w": size[0], "h": size[1], "mode": mode, "thumb": thumb, "error": None}
     except Exception as e:
-        return {"md5": None, "w": None, "h": None, "mode": None, "dhash": None,
+        return {"md5": None, "w": None, "h": None, "mode": None, "thumb": None,
                 "error": f"{type(e).__name__}: {e}"}
 
 
-def near_duplicates(train_hashes, val_hashes, max_dist=4):
-    """Cross-split dHash pairs within Hamming distance max_dist (vectorized popcount)."""
-    t_ids, t = zip(*train_hashes) if train_hashes else ((), ())
-    t = np.array([int(h, 16) for h in t], dtype=np.uint64)
-    pairs = []
-    for vid, vh in val_hashes:
-        x = np.bitwise_xor(t, np.uint64(int(vh, 16)))
-        d = np.unpackbits(x.view(np.uint8).reshape(-1, 8), axis=1).sum(1)
-        for j in np.nonzero(d <= max_dist)[0]:
-            pairs.append({"val": vid, "train": t_ids[j], "hamming": int(d[j])})
-    return pairs
+def near_duplicates(train_thumbs, val_thumbs, max_mad=NEAR_DUP_MAD):
+    """Nearest train image per val image by thumbnail MAD; pairs below max_mad, plus all nearest MADs."""
+    if not train_thumbs or not val_thumbs:
+        return [], np.array([])
+    t_ids, t = zip(*train_thumbs)
+    v_ids, v = zip(*val_thumbs)
+    T = np.stack([np.frombuffer(b, np.uint8) for b in t]).astype(np.float32)
+    V = np.stack([np.frombuffer(b, np.uint8) for b in v]).astype(np.float32)
+    best, arg = np.empty(len(V)), np.empty(len(V), int)
+    step = 8  # temp array is step x len(T) x 2304 float32 (~0.6 GB at 8 rows; 64 rows peaked ~9 GB)
+    for s in range(0, len(V), step):
+        d = np.abs(V[s:s + step, None, :] - T[None, :, :]).mean(2)
+        arg[s:s + step], best[s:s + step] = d.argmin(1), d.min(1)
+    pairs = [{"val": v_ids[i], "train": t_ids[arg[i]], "mad": round(float(best[i]), 2)}
+             for i in np.argsort(best) if best[i] < max_mad]
+    return pairs, best
 
 
 def class_table(df):
@@ -131,7 +141,7 @@ def main():
     ap.add_argument("--train-csv")
     ap.add_argument("--val-csv")
     ap.add_argument("--image-dirs", nargs="+", help="defaults to --raw")
-    ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--workers", type=int, default=4)  # >8 spawned workers exhausted a 16 GB Windows laptop
     ap.add_argument("--no-strict", action="store_true", help="don't exit 1 on problems (row counts, missing/unreadable images, duplicate ids, absent classes)")
     args = ap.parse_args()
 
@@ -180,7 +190,7 @@ def main():
             infos = list(ex.map(inspect_image, present["path"], chunksize=32))
         for iid, info in zip(present["image_id"], infos):
             rows.append({"image_id": iid, "split": name, **info})
-    info = pd.DataFrame(rows, columns=["image_id", "split", "md5", "w", "h", "mode", "dhash", "error"])
+    info = pd.DataFrame(rows, columns=["image_id", "split", "md5", "w", "h", "mode", "thumb", "error"])
     info[["image_id", "split", "md5"]].to_csv(out / "md5.csv", index=False)
     bad = info[info["error"].notna()]
     audit["unreadable"] = bad[["image_id", "split", "error"]].to_dict("records")
@@ -204,12 +214,15 @@ def main():
     ok = info[info["error"].isna()]
     t_md5 = set(ok.loc[ok["split"] == "train", "md5"])
     exact = ok[(ok["split"] == "val") & ok["md5"].isin(t_md5)]["image_id"].tolist()
-    near = near_duplicates(
-        list(ok.loc[ok["split"] == "train", ["image_id", "dhash"]].itertuples(index=False, name=None)),
-        list(ok.loc[ok["split"] == "val", ["image_id", "dhash"]].itertuples(index=False, name=None)))
+    near, nearest = near_duplicates(
+        list(ok.loc[ok["split"] == "train", ["image_id", "thumb"]].itertuples(index=False, name=None)),
+        list(ok.loc[ok["split"] == "val", ["image_id", "thumb"]].itertuples(index=False, name=None)))
     audit["leakage_exact_md5"] = {"n": len(exact), "val_ids": exact[:50]}
-    audit["leakage_near_dhash"] = {"n_pairs": len(near), "n_val_images": len({p["val"] for p in near}),
-                                   "pairs": near[:100]}
+    audit["leakage_near_pixel"] = {
+        "method": f"nearest train image per val image, mean abs diff of {THUMB[0]}x{THUMB[1]} RGB thumbnails (0-255)",
+        "threshold": NEAR_DUP_MAD, "n_val_images": len(near), "pairs": near[:100],
+        "nearest_mad": {"min": round(float(nearest.min()), 2), "p5": round(float(np.percentile(nearest, 5)), 2),
+                        "median": round(float(np.median(nearest)), 2)} if len(nearest) else None}
 
     meta_cols = [c for c in tr.columns if c not in ("image_id", "label", "lesion_id", "path")]
     audit["metadata_missing_pct"] = {c: round(100 * float(tr[c].isna().mean()), 2) for c in meta_cols}
@@ -220,7 +233,7 @@ def main():
     if exact:
         warnings.append(f"{len(exact)} val images are byte-identical to a train image")
     if near:
-        warnings.append(f"{audit['leakage_near_dhash']['n_val_images']} val images near-duplicate a train image")
+        warnings.append(f"{len(near)} val images near-duplicate a train image (thumbnail MAD < {NEAR_DUP_MAD})")
     audit["problems"] = problems
     audit["warnings"] = warnings
 
@@ -236,7 +249,8 @@ def main():
     print("sizes:", audit["sizes"], "modes:", audit["modes"])
     print("unreadable:", len(bad))
     print("lesion leakage:", audit["leakage_lesion"])
-    print("exact dup val->train:", len(exact), "| near-dup pairs:", len(near))
+    print("exact dup val->train:", len(exact), "| near-dup val images:", len(near),
+          "| nearest-train MAD:", audit["leakage_near_pixel"]["nearest_mad"])
     print(f"wrote {out / 'train.csv'}, {out / 'val.csv'}, {out / 'md5.csv'}, {audit_out / 'audit.json'}")
     if warnings:
         print("\nWARNINGS:", *warnings, sep="\n  - ")
