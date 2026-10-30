@@ -58,7 +58,11 @@ class CoordinatorAgent:
             rationale.append("R2: the Safety Agent vetoed an automatic decision, so the case goes to an expert.")
         else:
             triage_decision, reasons, numbers = self.triage.decide(quality, diagnosis)
-            trace.update({k: numbers[k] for k in ("p_high_risk", "threshold") if k in numbers})
+            trace.update({k: numbers[k] for k in ("p_high_risk", "threshold", "implied_cost_ratio") if k in numbers})
+            if numbers.get("implied_cost_ratio"):
+                rationale.append(f"Decision rule: the referral threshold {numbers['threshold']:.3f} is Bayes-optimal "
+                                 f"when a missed malignancy costs {numbers['implied_cost_ratio']:.1f}x an "
+                                 "unnecessary referral.")
             if triage_decision == "REFER":
                 decision, rule = "REFER", "R3"
                 rationale.append("R3: " + reasons[0])

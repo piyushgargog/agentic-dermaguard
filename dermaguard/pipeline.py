@@ -23,6 +23,8 @@ from .conformal import ConformalSet
 from .ensemble import EnsembleDiagnosisAgent
 from .io import PROJECT_ROOT, load_rgb
 from .triage import TriagePolicy
+from .uncertainty import decompose
+from .evidence import EvidenceFusion
 
 CONFIGS = PROJECT_ROOT / "configs"
 
@@ -42,6 +44,7 @@ class SixAgentSystem:
         self.diagnosis = diagnosis or EnsembleDiagnosisAgent(runs, CONFIGS / "class_bias.json", tta=True, device=device)
         self.triage = TriagePolicy.load(CONFIGS / "triage_policy.json")
         self.conformal = ConformalSet.load(CONFIGS / "conformal.json")
+        self.evidence = EvidenceFusion.load(CONFIGS / "evidence.json")
         self.safety = SafetyAgent(self.triage, SafetyPolicy.load(CONFIGS / "safety_policy.json"))
         self.coordinator = CoordinatorAgent(self.triage)
         self.lesion = _optional_agent("lesion", "LesionAnalysisAgent")
@@ -66,16 +69,22 @@ class SixAgentSystem:
         lesion = self.lesion.analyze(image_id, path, quality=quality).to_dict() if self.lesion else None
         context = self.context.assess(image_id, metadata).to_dict() if self.context else None
         conformal = self.conformal.assess(diagnosis["probabilities"]) if (self.conformal and diagnosis) else None
+        uncertainty = (decompose([m["probabilities"] for m in members])
+                       if members and all("probabilities" in m for m in members) else None)
         stability = None
         if self.robustness and diagnosis:
             from .robustness import probe
             stability = probe(self.diagnosis, load_rgb(path))
-        safety = self.safety.review(quality, diagnosis, members, lesion, context,
-                                    conformal=conformal, stability=stability).to_dict()
+        evidence = None
+        if self.evidence and diagnosis:
+            p_high = self.triage.decide(quality, diagnosis)[2].get("p_high_risk")
+            evidence = self.evidence.fuse(p_high, lesion, context)
+        safety = self.safety.review(quality, diagnosis, members, lesion, context, conformal=conformal,
+                                    stability=stability, uncertainty=uncertainty, evidence=evidence).to_dict()
         final = self.coordinator.decide(quality, diagnosis, members, lesion, context, safety)
         return {"image_id": image_id, "agents_available": self.agents_available,
                 "A1_quality": quality, "A2_diagnosis": diagnosis, "A2_members": members,
-                "A2_conformal": conformal, "A2_stability": stability,
+                "A2_conformal": conformal, "A2_stability": stability, "A2_uncertainty": uncertainty, "evidence_fusion": evidence,
                 "A3_lesion": lesion, "A4_context": context, "A5_safety": safety,
                 "A6_final": final.to_dict(), "csv_row": final.csv_row(),
                 "elapsed_ms": round(1000 * (time.perf_counter() - t0))}
