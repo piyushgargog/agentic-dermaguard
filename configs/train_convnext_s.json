@@ -1,0 +1,19 @@
+{
+  "run_name": "convnext_s_s42",
+  "model": "convnext_small",
+  "pretrained": true,
+  "drop_path": 0.2,
+  "img_size": 288,
+  "batch_size": 32,
+  "epochs": 12,
+  "warmup_epochs": 1,
+  "lr": 0.00015,
+  "weight_decay": 0.05,
+  "label_smoothing": 0.05,
+  "class_weight_power": 0.5,
+  "grad_clip": 1.0,
+  "amp": true,
+  "seed": 42,
+  "num_workers": 4,
+  "ema_decay": 0.999
+}
