@@ -1,6 +1,6 @@
 """Orchestrator: combines the Image Quality and Diagnosis agents into one CaseRecord.
 
-Level 1 rules (docs/PLAN.md section 10, issue #4):
+Level 1 rules (issue #4):
   quality FAIL or ERROR, or no diagnosis -> reliability="unassessable",
       provisional_decision="RE-IMAGE". The diagnosis is still kept on the
       record and still evaluated, so metrics cover every val image.
@@ -90,7 +90,7 @@ def combine(quality, diagnosis, ground_truth: Optional[str] = None, policy=None)
 
 
 def triage_policy(quality, diagnosis, policy=None):
-    """Level 2 stub (docs/PLAN.md section 14, issue #7).
+    """Level 2 stub (issue #7).
 
     Level 2 logic, once a policy has been fitted on val with lesion-grouped
     cross-fitting (scripts/10_fit_triage.py) - no invented clinical thresholds:
