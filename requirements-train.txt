@@ -1,0 +1,6 @@
+# Diagnosis Agent training/inference (Kaggle / Colab GPU). Preinstalled on Kaggle images;
+# the exact versions used are saved per run in runs/<run>/env.txt.
+-r requirements.txt
+torch
+torchvision
+timm
