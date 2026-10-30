@@ -45,6 +45,20 @@ non-zero if anything is invalid. Do not upload a file the command rejected.
       image → a few MB for 200).
 - [ ] Organizers' upload link/API noted (announced on the day); team login
       works.
+- [ ] Metadata schema tolerance (issue #82): the runner normalizes the
+      metadata CSV before use — column names case-insensitively with
+      aliases (`Age`/`age_approx`/`patient_age` → `age`, `gender` → `sex`,
+      `site`/`location`/`anatom_site_general`/`anatom_site`/`body_site` →
+      `localization`), sex values `M`/`F` → `male`/`female`, and ISIC site
+      names to HAM names where unambiguous (`posterior torso` → `back`,
+      `anterior torso` → `trunk`). At the start of every `--metadata` run
+      the runner prints one report line, e.g. `metadata columns:
+      Age->age, gender->sex, site->localization; unmapped: [...];
+      coverage age 198/200, sex 200/200, site 187/200`, plus a loud
+      `WARNING` line for any field with 0 coverage (the run continues —
+      but if you see a warning, STOP and tell Piyush before submitting:
+      it means A4 context is UNKNOWN everywhere). Read the report line
+      on the 09:45 smoke run, not for the first time at 10:00.
 
 ## 3. Procedure (31 Oct)
 
