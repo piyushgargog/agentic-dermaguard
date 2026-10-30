@@ -171,7 +171,27 @@ real-model timing could not be measured there:
   the `--limit 10` and `--limit 50` smoke runs with the REAL
   SixAgentSystem + checkpoints, and the timing numbers in section 4.
 
-## 7. Acceptance checklist (issue #60)
+## 7. Second-operator reproduction (issue #78, 31 Oct ~03:55)
+
+The second operator repeated the dry run independently on a fresh copy
+of `main` with the three checkpoints re-verified against their
+`model.sha256` files:
+
+- **submission.csv: byte-identical.** sha256 of both runs:
+  `d672950feea33790a464d0b991bc437f566f91712f1daa989a8ab1e12d82ed3a`
+  (`cmp` clean; decisions AUTO_TRIAGE 151 / REFER 49 / RE_IMAGE 0 in both).
+- Total procedure time (fresh copy → inputs built → run → validation):
+  under a minute in that environment; per-image 0.0002 s is runner
+  overhead only (recorded-probability model stages — see section 6), so
+  the 10 AM budget must use the laptop/AWS smoke timings from section 4.
+- The full `case_records.jsonl` differed in rationale text only: newer
+  `main` code adds a decision-rule sentence and `implied_cost_ratio` to
+  the coordinator output. Predictions and decisions were unaffected.
+  **Rule for 10 AM: both operators run the same `main` commit** (fresh
+  clones), compare sha256, and only then is the single CSV submitted —
+  nobody submits on their own.
+
+## 8. Acceptance checklist (issue #60)
 
 - [x] Runbook written (`docs/HIDDEN_RUNBOOK.md`) with the exact commands.
 - [x] Runner supports `--metadata` id verification (both directions).
@@ -182,4 +202,6 @@ real-model timing could not be measured there:
       model stages — see section 6 for the exact scope).
 - [ ] Real-model smoke run + timing on laptop and AWS (tonight, needs the
       checkpoints).
+- [x] Second-operator reproduction (issue #78): submission.csv
+      byte-identical (sha256 d672950f…), posted on #78.
 - [ ] 31 Oct 10:00 AM: full run, upload, manifest committed.
