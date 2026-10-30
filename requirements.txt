@@ -1,0 +1,10 @@
+# Local pipeline (quality agent, orchestrator, evaluation, submission) - no GPU needed.
+# Versions verified on the dev machine (Python 3.14.7).
+numpy==2.5.3
+scipy==1.18.1
+pandas==3.0.6
+pillow==12.3.0
+scikit-learn==1.9.1
+matplotlib==3.11.2
+requests==2.34.2
+tqdm==4.70.1

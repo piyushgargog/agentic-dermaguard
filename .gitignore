@@ -1,0 +1,27 @@
+# Data: never commit (size + HAM10000 license)
+data/raw/
+data/cache/
+data/splits/*.csv
+!data/splits/.gitkeep
+
+# Training artifacts and generated outputs
+runs/*
+!runs/.gitkeep
+outputs/*
+!outputs/.gitkeep
+*.pt
+*.pth
+*.zip
+
+# Secrets
+configs/api.json
+.env
+
+# Python / tooling
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+venv/
+.vscode/
+.idea/
