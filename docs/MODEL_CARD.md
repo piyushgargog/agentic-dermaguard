@@ -174,8 +174,11 @@ status: PASS 0.8895, WARN 0.7959, FAIL 0.8516. No quality-agent accuracy
 is claimed — no quality ground truth exists.
 
 **Level 2 triage (out-of-fold, lesion-grouped cross-fitting):**
-high-risk sensitivity 0.9497, AUTO TRIAGE NPV 0.9804, referral rate
-43.4%, 19 missed high-risk cases out of 378.
+policy refit on the submitted ensemble stream (#41): high-risk sensitivity
+0.9339 (95% CI 0.9019–0.9607), AUTO TRIAGE 60.0% with NPV 0.9785, referral
+rate 33.4%, RE-IMAGE 6.6%, 25 missed high-risk cases out of 378. Temperature
+scaling lowers ECE from 0.1208 to 0.0210. (The earlier B0-only policy reached
+0.9497 sensitivity at a 43.4% referral rate.)
 
 **Reproducibility:** training configs are versioned
 (`configs/train_*.json`), checkpoints are identified by sha256 in every
@@ -224,9 +227,10 @@ and hidden-set runner.
   metadata provided, which is itself a limitation for any real deployment.
 - **Failure cost is asymmetric:** a missed melanoma is far costlier than
   a false referral. The triage policy is therefore fitted for high
-  high-risk sensitivity (0.95 target; 0.9497 out-of-fold) at the price of
-  a 43.4% referral rate — the system is designed to over-refer, and its
-  `AUTO TRIAGE` NPV (0.9804 out-of-fold) is a development-set statistic,
+  high-risk sensitivity (0.95 target; 0.9339 out-of-fold on the ensemble,
+  just under target) at the price of a 33.4% referral rate — the system is
+  designed to over-refer, and its `AUTO TRIAGE` NPV (0.9785 out-of-fold) is a
+  development-set statistic,
   not a clinical guarantee.
 - **Human oversight:** every output carries the research-prototype
   disclaimer, every decision carries reasons, and Grad-CAM overlays let a
