@@ -69,6 +69,10 @@ def main():
     if args.policy:
         from dermaguard.triage import TriagePolicy
         policy = TriagePolicy.load(args.policy)
+        fit_tta = json.loads(Path(args.policy).read_text()).get("tta")
+        if fit_tta is not None and bool(fit_tta) != args.tta:
+            raise SystemExit(f"policy was fit with tta={fit_tta} but --tta={args.tta}; "
+                             "use the same probability stream (thresholds are not transferable)")
         print(f"triage policy: tau_risk={policy.tau_risk} temperature={policy.temperature} "
               f"tau_margin={policy.tau_margin} warn_scale={policy.warn_risk_scale} ({args.policy})")
 

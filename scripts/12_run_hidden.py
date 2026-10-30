@@ -144,6 +144,11 @@ def main():
         from dermaguard.triage import TriagePolicy
         policy = TriagePolicy.load(policy_path)
         print(f"triage policy loaded: tau_risk={policy.tau_risk} temperature={policy.temperature} ({policy_path})")
+        # The policy's T and tau_risk were fit on either plain or TTA probabilities; use the same.
+        fit_tta = json.loads(Path(policy_path).read_text()).get("tta")
+        if fit_tta is not None and bool(fit_tta) != args.tta:
+            print(f"  NOTE: policy was fit with tta={fit_tta}; overriding --tta to match")
+            args.tta = bool(fit_tta)
     else:
         print("no triage policy found - records will carry Level 1 decisions only")
 
