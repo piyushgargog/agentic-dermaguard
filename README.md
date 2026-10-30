@@ -93,9 +93,10 @@ Declared under the hackathon rules (T3, T6).
 
 ## Web app
 
-`web/` is a FastAPI backend (`web/server.py`) and a static UI. The UI reuses the DocuLens
-design system: `web/static/style.css`, `theme.js` and `fonts/` are copied unchanged from
-[DocuLens](https://github.com/piyushgargog/DocuLens) (MIT, same author).
+`web/` is a FastAPI backend (`web/server.py`) and a static clinician dashboard: case intake
+(image, case ID, age, sex, site), a worklist with cases needing review first, and a report that
+shows all six agents and which one decided (design rationale: `web/DESIGN.md`). The Inter font
+file and `theme.js` come from [DocuLens](https://github.com/piyushgargog/DocuLens) (MIT, same author).
 `POST /api/analyze` takes a dermoscopy image and returns the quality report, the ensemble
 diagnosis (B0 + ConvNeXt-T + B3, TTA, class-bias correction), the triage decision with reasons, and
 a Grad-CAM overlay. Uploaded images are never stored.
