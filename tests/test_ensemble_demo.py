@@ -42,7 +42,7 @@ class FakeAgent:
         self.meta = {"model": arch, "img_size": 224}
         self._probs = np.asarray(probs, dtype=float)
 
-    def predict(self, image_id, path):
+    def predict(self, image_id, path, tta=False):
         return DiagnosisResult.from_probs(image_id, self._probs, self.meta["model"],
                                           "fake", False)
 
@@ -64,6 +64,12 @@ class EnsembleTest(unittest.TestCase):
         make_image(self.img, np.random.default_rng(9))
         self.thr = self.tmp / "quality_thresholds.json"
         self.thr.write_text(json.dumps({"thresholds": THRESHOLDS}))
+        # Averaging is tested without the deployed class-bias correction.
+        self._bias = demo.CLASS_BIAS_PATH
+        demo.CLASS_BIAS_PATH = self.tmp / "no_class_bias.json"
+
+    def tearDown(self):
+        demo.CLASS_BIAS_PATH = self._bias
 
     def test_average_and_agreement(self):
         a = entry("effb0 (tf_efficientnet_b0)", FakeAgent("tf_efficientnet_b0", probs_for("nv", 0.6)))

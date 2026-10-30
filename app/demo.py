@@ -25,6 +25,7 @@ agents are wrapped in @st.cache_resource so models load exactly once.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import sys
 from pathlib import Path
@@ -43,6 +44,7 @@ from dermaguard.triage import TriagePolicy
 
 DEFAULT_THRESHOLDS = PROJECT_ROOT / "configs" / "quality_thresholds.json"
 POLICY_PATH = PROJECT_ROOT / "configs" / "triage_policy.json"
+CLASS_BIAS_PATH = PROJECT_ROOT / "configs" / "class_bias.json"
 
 
 def find_models() -> list[Path]:
@@ -97,12 +99,22 @@ def load_agents(paths=None):
     return loaded, errors
 
 
+def load_class_bias(path=None):
+    """(bias vector, tta flag) of the deployed class-prior correction, or (None, False).
+    The triage policy was fit on this same stream (TTA + bias), so the demo must use it too."""
+    try:
+        cfg = json.loads(Path(path or CLASS_BIAS_PATH).read_text())
+        return np.array([cfg["bias"][c] for c in CLASSES], dtype=float), bool(cfg.get("tta"))
+    except Exception:
+        return None, False
+
+
 def _top3(probs: np.ndarray):
     order = np.argsort(-probs)[:3]
     return [[CLASSES[i], float(probs[i])] for i in order]
 
 
-def run_ensemble(loaded, image_id, image_path):
+def run_ensemble(loaded, image_id, image_path, bias=None, tta=False):
     """Predict with every loaded agent and average the probabilities.
 
     Returns (ensemble DiagnosisResult | None, per-model rows, agreement):
@@ -113,7 +125,7 @@ def run_ensemble(loaded, image_id, image_path):
     rows, prob_list = [], []
     for entry in loaded:
         try:
-            result = entry["agent"].predict(image_id, image_path)
+            result = entry["agent"].predict(image_id, image_path, tta=tta)
             probs = np.array([result.probabilities[c] for c in CLASSES], dtype=float)
             prob_list.append(probs)
             rows.append({"label": entry["label"],
@@ -125,9 +137,12 @@ def run_ensemble(loaded, image_id, image_path):
     if not prob_list:
         return None, rows, None
     mean = np.mean(prob_list, axis=0)
+    if bias is not None:  # class-prior correction, same math as scripts/13_fit_class_bias.py
+        z = np.log(np.clip(mean, 1e-7, 1.0)) + bias
+        mean = np.exp(z - z.max()) / np.exp(z - z.max()).sum()
+    label = f"Ensemble of {len(prob_list)} (equal-weight average{', TTA' if tta else ''}{', bias-corrected' if bias is not None else ''})"
     ensemble = DiagnosisResult.from_probs(
-        image_id, mean, model=f"Ensemble of {len(prob_list)} (equal-weight average)",
-        checkpoint_sha256="ensemble", tta=False).validate()
+        image_id, mean, model=label, checkpoint_sha256="ensemble", tta=tta).validate()
     tops = {r["top1"][0] for r in rows if r["top1"]}
     agreement = (len(tops) == 1) if len(prob_list) > 1 else None
     return ensemble, rows, agreement
@@ -182,7 +197,9 @@ def run_pipeline(image_path, thresholds_path=DEFAULT_THRESHOLDS, model_path=None
 
     diagnosis = None
     if loaded:
-        diagnosis, rows, agreement = run_ensemble(loaded, out["image_id"], image_path)
+        bias, bias_tta = load_class_bias()
+        diagnosis, rows, agreement = run_ensemble(loaded, out["image_id"], image_path,
+                                                  bias=bias, tta=bias_tta)
         out["models"], out["agreement"] = rows, agreement
         if diagnosis is None:
             out["error"] = ("Every loaded checkpoint failed on this image: "
