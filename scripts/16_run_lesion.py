@@ -1,8 +1,9 @@
 """Run the A3 lesion agent over a split (issue #53, item 7).
 
 Writes one LesionReport JSON per line (default outputs/lesion/val_lesion.jsonl)
-for the Safety agent (A5). When the split carries labels (`dx` column, or
---labels image_id,dx), also prints the honest out-of-sample measure of this
+for the Safety agent (A5). When the split carries labels (`label` column of
+the normalized splits, or `dx`, or --labels image_id,dx/label), also prints
+the honest out-of-sample measure of this
 agent: AUC of suspicion_score for high-risk vs the rest over the images that
 received a score, plus the coverage (how many images got a score at all).
 Unscored images are excluded from the AUC and reported, never silently
@@ -29,6 +30,15 @@ from dermaguard.agents.quality import ImageQualityAgent  # noqa: E402
 from dermaguard.labels import HIGH_RISK  # noqa: E402
 
 
+def label_column(df: pd.DataFrame) -> str | None:
+    """The diagnosis column: normalized splits (scripts/01) call it `label`;
+    a raw HAM-style CSV calls it `dx`. Accept either."""
+    for col in ("dx", "label"):
+        if col in df.columns:
+            return col
+    return None
+
+
 def rank_auc(y: np.ndarray, s: np.ndarray) -> float:
     """Mann-Whitney AUC, exact, no dependency on sklearn being importable."""
     order = np.argsort(s)
@@ -52,10 +62,9 @@ def main() -> None:
     args = ap.parse_args()
 
     df = pd.read_csv(ROOT / args.split)
-    if "dx" not in df.columns and "label" in df.columns:  # data/splits/*.csv contract (scripts/01)
-        df = df.rename(columns={"label": "dx"})
-    if "dx" not in df.columns and args.labels:
+    if label_column(df) is None and args.labels:
         df = df.merge(pd.read_csv(args.labels), on="image_id", how="left")
+    lab_col = label_column(df)
 
     quality = ImageQualityAgent(thresholds_path=ROOT / "configs/quality_thresholds.json")
     agent = LesionAnalysisAgent()
@@ -69,16 +78,16 @@ def main() -> None:
             rep = agent.analyze(image_id, path, quality=q)
             fh.write(json.dumps(rep.to_dict()) + "\n")
             n += 1
-            if rep.suspicion_score is not None and "dx" in df.columns \
-                    and isinstance(row.get("dx"), str):
-                scored_y.append(1 if row["dx"] in HIGH_RISK else 0)
+            if rep.suspicion_score is not None and lab_col is not None \
+                    and isinstance(row.get(lab_col), str):
+                scored_y.append(1 if row[lab_col] in HIGH_RISK else 0)
                 scored_s.append(rep.suspicion_score)
     print(f"wrote {n} lesion reports to {out}")
     if len(set(scored_y)) == 2:
         print(f"coverage: {len(scored_y)}/{n} images received a score")
         print(f"eval AUC (high-risk vs rest, scored images only): "
               f"{rank_auc(np.array(scored_y), np.array(scored_s)):.3f}")
-    elif "dx" in df.columns:
+    elif lab_col is not None:
         print("AUC not computed: labels missing or a single class among scored images")
 
 
