@@ -88,13 +88,13 @@ class TriagePolicy:
 
         reasons = []
         if decision == "REFER" and p_high >= thr:
-            reasons.append(f"Probability of a malignant or pre-malignant lesion (melanoma, BCC, AKIEC) is "
+            reasons.append(f"Calibrated probability of a malignant or pre-malignant lesion (melanoma, BCC, AKIEC) is "
                            f"{p_high:.2f}, at or above the referral threshold {thr:.2f}.")
         elif decision == "REFER":
-            reasons.append(f"Diagnosis is uncertain: {CLASS_NAMES[top]} {p[order[0]]:.2f} vs "
+            reasons.append(f"Diagnosis is uncertain (calibrated): {CLASS_NAMES[top]} {p[order[0]]:.2f} vs "
                            f"{CLASS_NAMES[second]} {p[order[1]]:.2f} (margin {margin:.2f} < {self.tau_margin:.2f}).")
         else:
-            reasons.append(f"Low risk: most likely {CLASS_NAMES[top]} ({p[order[0]]:.2f}); probability of a "
+            reasons.append(f"Low risk: most likely {CLASS_NAMES[top]} (calibrated {p[order[0]]:.2f}); probability of a "
                            f"malignant or pre-malignant lesion {p_high:.2f} is below the threshold {thr:.2f}.")
         if status == "WARN":
             reasons.append(f"Image quality is WARN, so the referral threshold is lowered "
