@@ -11,8 +11,9 @@ Nothing here touches val or the hidden set. The AUC printed at the end is
 IN-SAMPLE (train) and is labelled as such; the honest out-of-sample measure
 comes from scripts/16_run_lesion.py on val.
 
-The split CSV needs image_id + path columns and the diagnosis either in a
-`dx` column of the same CSV or in a separate --labels CSV (image_id, dx).
+The split CSV needs image_id + path columns and the diagnosis in a `label`
+column (the repo's normalized splits) or a `dx` column of the same CSV, or
+in a separate --labels CSV (image_id, dx/label).
 
   python scripts/15_fit_lesion_model.py --split data/splits/train.csv
 """
@@ -35,13 +36,21 @@ from dermaguard.io import load_rgb, to_work_array  # noqa: E402
 from dermaguard.labels import HIGH_RISK  # noqa: E402
 
 
+def label_column(df: pd.DataFrame) -> str | None:
+    """The diagnosis column: the repo's normalized splits (scripts/01) call
+    it `label`; a raw HAM-style CSV calls it `dx`. Accept either."""
+    for col in ("dx", "label"):
+        if col in df.columns:
+            return col
+    return None
+
+
 def load_labels(split: Path, labels: Path | None) -> pd.DataFrame:
     df = pd.read_csv(split)
-    if "dx" not in df.columns and "label" in df.columns:  # data/splits/*.csv contract (scripts/01)
-        df = df.rename(columns={"label": "dx"})
-    if "dx" not in df.columns:
+    if label_column(df) is None:
         if labels is None:
-            raise SystemExit("split CSV has no 'dx' column; pass --labels with image_id,dx")
+            raise SystemExit("split CSV has no 'dx' or 'label' column; "
+                             "pass --labels with image_id and dx/label")
         lab = pd.read_csv(labels)
         df = df.merge(lab, on="image_id", how="left")
     return df
@@ -57,6 +66,7 @@ def main() -> None:
     from sklearn.linear_model import LogisticRegression
 
     df = load_labels(ROOT / args.split, Path(args.labels) if args.labels else None)
+    lab_col = label_column(df)
     rows, skipped = [], 0
     for _, row in df.iterrows():
         try:
@@ -69,7 +79,7 @@ def main() -> None:
         except Exception:
             skipped += 1
             continue
-        rows.append((feats, str(row["dx"]) in HIGH_RISK))
+        rows.append((feats, str(row[lab_col]) in HIGH_RISK))
     if len(rows) < 50:
         raise SystemExit(f"only {len(rows)} usable train images — not fitting on that")
 
