@@ -86,3 +86,20 @@ Declared under the hackathon rules (T3, T6).
 - **Libraries:** PyTorch, torchvision, timm, NumPy, SciPy, pandas, Pillow, scikit-learn, matplotlib, requests, Streamlit.
 - **Compute:** Google Colab (T4 GPU) for training; team laptops for everything else.
 - **AI assistance:** team members used Claude Code (Anthropic) as an agentic coding assistant for writing, reviewing and debugging code. All code was reviewed, run and tested by the team, and every metric in this repository comes from our own runs on the organizer data.
+
+## Web app
+
+`web/` is a FastAPI backend (`web/server.py`) and a static UI. The UI reuses the DocuLens
+design system: `web/static/style.css`, `theme.js` and `fonts/` are copied unchanged from
+[DocuLens](https://github.com/piyushgargog/DocuLens) (MIT, same author).
+`POST /api/analyze` takes a dermoscopy image and returns the quality report, the ensemble
+diagnosis (B0 + ConvNeXt-T, TTA, class-bias correction), the triage decision with reasons, and
+a Grad-CAM overlay. Uploaded images are never stored.
+
+```powershell
+pip install -r requirements-web.txt          # plus torch/torchvision
+uvicorn web.server:app --port 8000           # needs runs/<name>/model.pt for each model
+```
+
+Docker: `docker build -t dermaguard .` then
+`docker run -p 8000:8000 -v $PWD/runs:/app/runs:ro dermaguard`.

@@ -1,0 +1,181 @@
+"""DermaGuard web backend: FastAPI serving the static UI and one analysis endpoint.
+
+  GET  /              the single-page UI (web/static/index.html)
+  GET  /api/health    liveness + whether the agents are loaded
+  GET  /api/info      models, checkpoints, policy and disclaimer
+  POST /api/analyze   multipart image -> quality report, ensemble diagnosis, triage
+                      decision with reasons, Grad-CAM overlay (PNG data URL)
+
+Uploaded images are processed in memory/a temp file and never stored.
+Run:  uvicorn web.server:app --host 0.0.0.0 --port 8000
+Config (env): DERMAGUARD_RUNS (comma-separated run dirs, default: the two shipped runs that
+exist), DERMAGUARD_DEVICE (cpu/cuda), DERMAGUARD_MAX_MB (default 15).
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import os
+import sys
+import tempfile
+import threading
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from PIL import Image, UnidentifiedImageError
+
+from dermaguard import DISCLAIMER, __version__
+from dermaguard.agents.quality import ImageQualityAgent
+from dermaguard.labels import CLASS_NAMES, CLASSES, HIGH_RISK
+from dermaguard.triage import TriagePolicy
+
+STATIC = Path(__file__).resolve().parent / "static"
+DEFAULT_RUNS = ["runs/effb0_s42", "runs/convnext_t_s42"]
+MAX_BYTES = int(float(os.environ.get("DERMAGUARD_MAX_MB", "15")) * 1024 * 1024)
+ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP", "BMP", "TIFF"}
+
+STATE: dict = {}
+LOCK = threading.Lock()  # torch inference is not re-entrant enough for concurrent requests
+
+
+def load_agents() -> None:
+    from dermaguard.ensemble import EnsembleDiagnosisAgent
+
+    runs = [r.strip() for r in os.environ.get("DERMAGUARD_RUNS", "").split(",") if r.strip()]
+    runs = runs or [r for r in DEFAULT_RUNS if (ROOT / r / "model.pt").exists()]
+    if not runs:
+        raise RuntimeError("no model.pt found; set DERMAGUARD_RUNS or place runs/<name>/model.pt")
+    STATE["quality"] = ImageQualityAgent(thresholds_path=ROOT / "configs/quality_thresholds.json")
+    STATE["diagnosis"] = EnsembleDiagnosisAgent([ROOT / r for r in runs], ROOT / "configs/class_bias.json",
+                                                tta=True, device=os.environ.get("DERMAGUARD_DEVICE"))
+    STATE["policy"] = TriagePolicy.load(ROOT / "configs/triage_policy.json")
+    STATE["runs"] = runs
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    load_agents()
+    yield
+
+
+app = FastAPI(title="Agentic DermaGuard", version=__version__, docs_url=None, redoc_url=None,
+              openapi_url=None, lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; "
+        "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    return FileResponse(STATIC / "index.html")
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "agents_loaded": "diagnosis" in STATE, "version": __version__}
+
+
+@app.get("/api/info")
+def info():
+    dx = STATE["diagnosis"]
+    return {
+        "version": __version__,
+        "models": [{"model": a.meta["model"], "checkpoint_sha256": a.sha, "img_size": a.meta["img_size"],
+                    "epochs": a.meta.get("epochs"), "selection": a.meta.get("selection")} for a in dx.agents],
+        "ensemble": dx.name,
+        "classes": [{"code": c, "name": CLASS_NAMES[c], "high_risk": c in HIGH_RISK} for c in CLASSES],
+        "policy": STATE["policy"].to_dict(),
+        "disclaimer": DISCLAIMER,
+    }
+
+
+def _gradcam_png(path) -> tuple[str | None, str | None]:
+    """Grad-CAM from the explain model, drawn on exactly the view that model saw."""
+    try:
+        from torchvision import transforms as T
+
+        from dermaguard.data import cache_view
+        from dermaguard.explain import gradcam, overlay
+        from dermaguard.io import load_rgb
+
+        agent = STATE["diagnosis"].explain_agent
+        img = cache_view(load_rgb(path))
+        size = agent.meta["img_size"]
+        shown = T.Compose([T.Resize(round(size * 256 / 224)), T.CenterCrop(size)])(img)
+        cam, k, _ = gradcam(agent.model, agent.transform(img).unsqueeze(0).to(agent.device))
+        buf = io.BytesIO()
+        overlay(shown, cam).save(buf, format="PNG")
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode(), agent.meta["model"]
+    except Exception:  # an explanation failure must not fail the analysis
+        return None, None
+
+
+@app.post("/api/analyze")
+def analyze(file: UploadFile = File(...)):
+    data = file.file.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise HTTPException(413, f"Image is larger than {MAX_BYTES // (1024 * 1024)} MB.")
+    if not data:
+        raise HTTPException(400, "The file is empty.")
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            fmt = im.format
+            im.verify()
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError):
+        raise HTTPException(415, "That file is not a readable image. Upload a JPEG or PNG dermoscopy image.")
+    if fmt not in ALLOWED_FORMATS:
+        raise HTTPException(415, f"Unsupported image format ({fmt}). Use JPEG or PNG.")
+
+    name = Path(file.filename or "image").name[:120]
+    image_id = Path(name).stem or "image"
+    t0 = time.perf_counter()
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / f"upload.{fmt.lower()}"
+        path.write_bytes(data)
+        with LOCK:
+            quality = STATE["quality"].assess(image_id, path).to_dict()
+            diagnosis, members = STATE["diagnosis"].predict(image_id, path)
+            diagnosis = diagnosis.to_dict()
+            decision, reasons, numbers = STATE["policy"].decide(quality, diagnosis)
+            gradcam_png, gradcam_model = _gradcam_png(path)
+
+    probs = diagnosis["probabilities"]
+    ranked = sorted(CLASSES, key=lambda c: -probs[c])
+    return JSONResponse({
+        "image_id": image_id,
+        "filename": name,
+        "elapsed_ms": round(1000 * (time.perf_counter() - t0)),
+        "quality": quality,
+        "diagnosis": {
+            "predicted_class": diagnosis["predicted_class"],
+            "class_name": CLASS_NAMES[diagnosis["predicted_class"]],
+            "confidence": diagnosis["confidence"],
+            "margin": diagnosis["margin"],
+            "ranked": [{"code": c, "name": CLASS_NAMES[c], "probability": probs[c], "high_risk": c in HIGH_RISK}
+                       for c in ranked],
+            "members": members,
+            "model": diagnosis["model"],
+        },
+        "triage": {"decision": decision, "reasons": reasons, "numbers": numbers},
+        "gradcam": gradcam_png,
+        "gradcam_model": gradcam_model,
+        "disclaimer": DISCLAIMER,
+    })
