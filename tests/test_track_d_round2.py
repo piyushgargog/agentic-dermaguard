@@ -189,8 +189,136 @@ def test_hidden_runner_with_fake_agents(tmp_path=None):
     assert csv_text.count("\n") == 8  # header + 7 rows
 
 
+def _load_script(name, filename):
+    import importlib.util
+    sys.path.insert(0, str(ROOT / "scripts"))
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / filename)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_hidden_ensemble_and_class_bias(tmp_path=None):
+    import tempfile
+    tmp = Path(tmp_path) if tmp_path else Path(tempfile.mkdtemp())
+    mod = _load_script("run_hidden_ens", "12_run_hidden.py")
+    from dermaguard.schemas import DiagnosisResult
+
+    class ProbsAgent:
+        def __init__(self, probs, model):
+            self._probs, self._model, self.seen_tta = probs, model, []
+        def predict(self, image_id, path, tta=False):
+            self.seen_tta.append(tta)
+            return DiagnosisResult.from_probs(image_id, self._probs, self._model,
+                                              "a" * 64, tta)
+
+    pa = [0.05, 0.05, 0.10, 0.05, 0.60, 0.10, 0.05]   # mel-heavy
+    pb = [0.10, 0.10, 0.10, 0.10, 0.10, 0.40, 0.10]   # nv-heavy
+    A, B = ProbsAgent(pa, "effb0"), ProbsAgent(pb, "effb0")
+    idx = {"IMG1": "unused.jpg"}
+
+    class Q:
+        def assess(self, image_id, path):
+            return quality(image_id)
+
+    # equal-weight average: (mel .35, nv .25) -> mel still wins
+    rec = mod.run_hidden(idx, Q(), [A, B])[0]
+    probs = rec["diagnosis"]["probabilities"]
+    for i, c in enumerate(CLASSES):
+        assert abs(probs[c] - (pa[i] + pb[i]) / 2) < 1e-9
+    assert rec["diagnosis"]["predicted_class"] == "mel"
+    assert rec["diagnosis"]["model"].endswith("+ensemble")
+
+    # class bias: push nv up by +1.0 in log space -> nv wins after correction
+    bias = [0.0] * len(CLASSES)
+    bias[CLASSES.index("nv")] = 1.0
+    rec2 = mod.run_hidden(idx, Q(), [A, B], class_bias=bias)[0]
+    assert rec2["diagnosis"]["predicted_class"] == "nv"
+    assert rec2["diagnosis"]["model"].endswith("+biascorr")
+    expected = mod.adjust_probs([(pa[i] + pb[i]) / 2 for i in range(len(CLASSES))], bias)
+    for i, c in enumerate(CLASSES):
+        assert abs(rec2["diagnosis"]["probabilities"][c] - expected[i]) < 1e-9
+
+    # adjust_probs must match scripts/13's adjust exactly (same stream math)
+    s13 = _load_script("fit_bias", "13_fit_class_bias.py")
+    import numpy as np
+    P = np.array([[0.05, 0.05, 0.10, 0.05, 0.60, 0.10, 0.05]])
+    ref = s13.adjust(P, np.array(bias))[0]
+    got = mod.adjust_probs(list(P[0]), bias)
+    assert max(abs(ref[i] - got[i]) for i in range(len(CLASSES))) < 1e-12
+
+    # load_class_bias: order + tta flag + validation
+    good = tmp / "bias.json"
+    good.write_text(json.dumps({"bias": {c: 0.1 * i for i, c in enumerate(CLASSES)},
+                                "tta": True}))
+    vec, tta_flag = mod.load_class_bias(good)
+    assert tta_flag is True and vec == [0.1 * i for i in range(len(CLASSES))]
+    bad = tmp / "bias_bad.json"
+    bad.write_text(json.dumps({"bias": {"nv": 0.0}}))
+    try:
+        mod.load_class_bias(bad)
+        raise AssertionError("incomplete bias file must be rejected")
+    except ValueError:
+        pass
+
+
+def test_hidden_ensemble_matches_val_probs_pipeline():
+    """Issue #34: on 50 val images (labels dropped) the ensemble runner's
+    output must match the val_probs pipeline. Both ensemble members serve
+    the recorded val_probs rows, so the averaged output must reproduce the
+    pipeline's probabilities and predictions exactly."""
+    import csv as _csv
+    mod = _load_script("run_hidden_vp", "12_run_hidden.py")
+    from dermaguard.schemas import DiagnosisResult
+
+    probs_csv = ROOT / "runs/effb0_s42/val_probs.csv"
+    if not probs_csv.exists():
+        print("  (skipped: runs/effb0_s42/val_probs.csv not present locally)")
+        return
+    with open(probs_csv) as f:
+        rows = list(_csv.DictReader(f))[:50]
+    by_id = {r["image_id"]: r for r in rows}
+
+    class CsvAgent:
+        def predict(self, image_id, path, tta=False):
+            r = by_id[image_id]
+            return DiagnosisResult.from_probs(
+                image_id, [float(r[f"p_{c}"]) for c in CLASSES],
+                r["model"], r["checkpoint_sha256"], tta)
+
+    class Q:
+        def assess(self, image_id, path):
+            return quality(image_id)
+
+    index = {r["image_id"]: f"unused/{r['image_id']}.jpg" for r in rows}
+    records = mod.run_hidden(index, Q(), [CsvAgent(), CsvAgent()])
+    assert len(records) == 50
+    for rec in records:
+        src = by_id[rec["image_id"]]
+        assert rec["diagnosis"]["predicted_class"] == src["pred"], rec["image_id"]
+        for c in CLASSES:
+            assert abs(rec["diagnosis"]["probabilities"][c] - float(src[f"p_{c}"])) < 1e-6
+        assert rec["ground_truth"] is None  # labels dropped, as on event day
+
+
+def test_form_values_counting():
+    """The L1 web-form values (scripts/09 on main, #32): total/correct from
+    the confusion matrix, re-image from FAIL/ERROR quality cases."""
+    s09 = _load_script("submit09", "09_submit.py")
+    metrics = {"full": {"confusion_matrix": [[3, 1], [1, 5]]},
+               "meta": {"model": "m", "checkpoint_sha256": "x"}}
+    cases = [{"quality": {"status": "PASS"}}, {"quality": {"status": "FAIL"}},
+             {"quality": {"status": "WARN"}}, {"quality": {"status": "ERROR"}}]
+    v = s09.form_values(metrics, cases)
+    assert v["total_cases"] == 10 and v["correct_predictions"] == 8
+    assert v["incorrect_predictions"] == 2 and v["quality_reimage_count"] == 2, v
+
+
 if __name__ == "__main__":
     test_combine_with_policy_decisions()
     test_pipeline_with_policy_and_triage_section()
     test_hidden_runner_with_fake_agents()
+    test_hidden_ensemble_and_class_bias()
+    test_hidden_ensemble_matches_val_probs_pipeline()
+    test_form_values_counting()
     print("all Track D round-2 tests passed")

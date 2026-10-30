@@ -1,0 +1,12 @@
+.git
+.claude
+data
+runs
+outputs
+reports
+notebooks
+tests
+docs
+**/__pycache__
+*.pem
+.env
