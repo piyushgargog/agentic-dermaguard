@@ -197,5 +197,5 @@ if __name__ == "__main__":
     test_system_run_submission_and_validation()
     test_validator_catches_problems()
     test_metadata_schema_tolerance()
-    print("all Level 2 hidden-set tests passed")
     test_metadata_excel_bom_and_duplicate_field_columns()
+    print("all Level 2 hidden-set tests passed")

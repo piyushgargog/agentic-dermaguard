@@ -272,7 +272,7 @@ def load_metadata(path, image_index: dict) -> dict:
           f"sex {coverage['sex']}/{n}, site {coverage['localization']}/{n}")
     for fld, cnt in coverage.items():
         if cnt == 0:
-            print(f"WARNING: metadata coverage for {fld} is 0/{n} — A4 context "
+            print(f"WARNING: metadata coverage for {fld} is 0/{n}: A4 context "
                   f"will be UNKNOWN for this field on every case (check the "
                   f"CSV schema; see COLUMN_ALIASES in 12_run_hidden.py)")
     return {r["image_id"]: {k: v for k, v in r.items() if k != "image_id"} for r in rows}
