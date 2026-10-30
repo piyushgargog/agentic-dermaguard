@@ -188,6 +188,8 @@ function renderReport(c) {
   $("intro").hidden = true;
   $("summary").hidden = true;
   $("report").hidden = false;
+  $("print-head-case").textContent =
+    `DermaGuard case report · ${r.image_id} · ${new Date(c.ts).toLocaleString()} · Research prototype, not a diagnostic device`;
 
   $("r-id").textContent = r.image_id;
   $("r-meta").textContent = `${r.filename} · ${(r.elapsed_ms / 1000).toFixed(1)} s · ${d.model}`;
@@ -324,6 +326,9 @@ function drawOutline() {
 }
 $("outline-toggle").addEventListener("change", drawOutline);
 $("r-img").addEventListener("load", drawOutline);
+$("print-btn").addEventListener("click", () => window.print());
+  $("print-summary-btn").addEventListener("click", () => window.print());
+    
 $("export-btn").addEventListener("click", () => {
   const c = cases.find((x) => x.id === current);
   if (!c) return;
@@ -376,6 +381,8 @@ function renderSummary(s, subName, labName) {
   $("intro").hidden = true;
   $("report").hidden = true;
   $("summary").hidden = false;
+  $("print-head-summary").textContent =
+    `DermaGuard run summary · ${subName} · ${new Date().toLocaleString()} · Research prototype, not a diagnostic device`;
   const dec = s.decisions;
   $("s-meta").textContent = `${subName}${labName ? ` · labels ${labName}` : " · no labels"} · ${s.n} cases`;
 
