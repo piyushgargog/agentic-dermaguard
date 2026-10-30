@@ -1,0 +1,32 @@
+{
+  "kind": "hidden_submission_manifest",
+  "mode": "dry-run-standin-ensemble3 (recorded probs of 3 verified checkpoints + real coordinator; no images/torch in this environment)",
+  "created_utc": "2026-10-30T17:43:09Z",
+  "n_images": 200,
+  "elapsed_s": 0.03,
+  "runs": [
+    {
+      "run_dir": "runs/effb0_s42",
+      "checkpoint_sha256": "aecf26e79f36feb8d4d62550d628a3001fb50c1683fb352ccf9d89905c3fcc44"
+    },
+    {
+      "run_dir": "runs/convnext_t_s42",
+      "checkpoint_sha256": "f74559f30a150c3e76b5fcfb18afcbae53f955279f8c9367ceb03f16c30d5fb9"
+    },
+    {
+      "run_dir": "runs/effb3_s42",
+      "checkpoint_sha256": "9bc2d0fc3608fd3eb8773ca3bd481d767a1bda67ca707dfc0e0591b7b9f356c9"
+    }
+  ],
+  "configs": {
+    "quality_thresholds.json": "94ce0180c03f1720c4b8b4a98a1480884665e53c3e710b0b2b99ca71d2ef0d2c",
+    "triage_policy.json": "946fe2b686acf22fefb997ece8821f28e2a709b60a6cd87d76f5a0de0f256ab9",
+    "class_bias.json": "c08ec22cc5b38fa5476bf13fc6c7fb39774292ac47d8cf2c53fee015829f5881",
+    "conformal.json": "58d80649dc956106c7c6fde23a366e9919cb8c540785b7d3e8a6ac9fc0acfa12",
+    "safety_policy.json": "eb0cb01c43acbdf59ad6ef3f42c9ff893db838d9b67631a2af1d67d6bcd7f9ff"
+  },
+  "submission_csv": "/home/hatch/workspace/dg-main/outputs/hidden_dryrun/submission.csv",
+  "submission_sha256": "d672950feea33790a464d0b991bc437f566f91712f1daa989a8ab1e12d82ed3a",
+  "validation_problems": [],
+  "rule": "no supervised retraining on hidden images; predictions are never used as labels"
+}
