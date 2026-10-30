@@ -105,3 +105,102 @@ class CaseRecord:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+# ---------------------------------------------------------------------------
+# Level 2: the four new agents (contract in docs/LEVEL2_AGENTS.md).
+# ---------------------------------------------------------------------------
+
+SUSPICION_LEVELS = ("LOW", "MODERATE", "HIGH", "UNKNOWN")
+RISK_LEVELS = ("LOW", "ELEVATED", "HIGH", "UNKNOWN")
+SAFETY_LEVELS = ("OK", "CAUTION", "VETO")
+# Exact decision codes the organizers' CSV expects (internal DECISIONS use spaces/hyphens).
+CSV_DECISION = {"AUTO TRIAGE": "AUTO_TRIAGE", "REFER": "REFER", "RE-IMAGE": "RE_IMAGE"}
+
+
+@dataclass
+class LesionReport:
+    """A3 Lesion Analysis Agent: hand-crafted visual cues (ABCD-style) from the image."""
+    image_id: str
+    features: dict              # e.g. asymmetry, border_irregularity, color_variation, n_colors, area_frac
+    suspicion_score: Optional[float]   # 0 = benign-looking, 1 = highly suspicious; None if unreliable
+    suspicion_level: str        # SUSPICION_LEVELS
+    reliability_flags: list     # e.g. "segmentation_failed", "lesion_touches_border", "hair_occlusion"
+    reasons: list               # plain-language evidence
+    agent: str = "lesion_analysis"
+    version: str = __version__
+
+    def validate(self) -> "LesionReport":
+        assert self.suspicion_level in SUSPICION_LEVELS, self.suspicion_level
+        assert self.suspicion_score is None or 0.0 <= self.suspicion_score <= 1.0
+        return self
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class ContextReport:
+    """A4 Reasoning / Context Agent: age, sex and lesion location; missing fields flagged."""
+    image_id: str
+    age: Optional[float]
+    sex: Optional[str]
+    localization: Optional[str]
+    missing_fields: list        # subset of ["age", "sex", "localization"]
+    risk_score: Optional[float] # prior P(high-risk class | context) estimated on TRAIN only
+    risk_indicator: str         # RISK_LEVELS
+    evidence: list              # plain-language context evidence
+    agent: str = "context"
+    version: str = __version__
+
+    def validate(self) -> "ContextReport":
+        assert self.risk_indicator in RISK_LEVELS, self.risk_indicator
+        assert self.risk_score is None or 0.0 <= self.risk_score <= 1.0
+        return self
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class SafetyReport:
+    """A5 Safety Agent: looks for conflicts or unsafe automatic decisions across A1-A4."""
+    image_id: str
+    level: str                  # SAFETY_LEVELS; VETO blocks AUTO TRIAGE
+    veto: bool
+    triggers: list              # machine-readable trigger codes, e.g. "lesion_suspicion_vs_benign_prediction"
+    justification: list         # plain-language explanation per trigger
+    agent: str = "safety"
+    version: str = __version__
+
+    def validate(self) -> "SafetyReport":
+        assert self.level in SAFETY_LEVELS, self.level
+        assert self.veto == (self.level == "VETO")
+        return self
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class FinalDecision:
+    """A6 Coordinator Agent: final label, triage decision and a traceable rationale."""
+    image_id: str
+    prediction: str             # one of CLASSES (always present when a diagnosis exists)
+    decision: str               # DECISIONS
+    rationale: list             # ordered, plain-language steps of the decision policy
+    trace: dict                 # which rule fired and the agent outputs it used
+    agent: str = "coordinator"
+    version: str = __version__
+
+    def validate(self) -> "FinalDecision":
+        assert self.decision in DECISIONS, self.decision
+        assert self.prediction in CLASSES, self.prediction
+        return self
+
+    def csv_row(self) -> dict:
+        return {"image_id": self.image_id, "prediction": self.prediction,
+                "decision": CSV_DECISION[self.decision]}
+
+    def to_dict(self) -> dict:
+        return asdict(self)
