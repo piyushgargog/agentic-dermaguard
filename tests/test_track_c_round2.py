@@ -1,5 +1,6 @@
 """Tests for Track C round 2 (issue #15): retake advice in quality reasons,
-the tighter near-duplicate rule, and the demo pipeline helpers.
+and the tighter near-duplicate rule. (The Streamlit demo and its tests were removed;
+the web dashboard is tested in tests/test_web.py.)
 
 All fixtures are synthetic (see test_track_c_quality.make_image) — no real
 dataset is needed and no real-data claim is made.
@@ -7,7 +8,6 @@ dataset is needed and no real-data claim is made.
 Run:  python -m unittest tests.test_track_c_round2 -v
 """
 
-import json
 import sys
 import tempfile
 import unittest
@@ -102,34 +102,6 @@ class TightDuplicateTest(unittest.TestCase):
                     tight_pairs += 1
         print(f"distinct-fixture pairs flagged: audit rule={len(loose)}, tight rule={tight_pairs}")
         self.assertLessEqual(tight_pairs, len(loose))
-
-
-class DemoPipelineTest(unittest.TestCase):
-    def test_pipeline_with_mock_diagnosis(self):
-        sys.path.insert(0, str(ROOT / "app"))
-        import demo
-
-        tmp = Path(tempfile.mkdtemp())
-        img = tmp / "case.jpg"
-        make_image(img, np.random.default_rng(9))
-        thr = tmp / "quality_thresholds.json"
-        thr.write_text(json.dumps({"thresholds": THRESHOLDS}))
-        result = demo.run_pipeline(img, thresholds_path=thr, model_path=None)
-        # find_model() may or may not see runs/*/model.pt; force the mock path:
-        if result["mock_diagnosis"]:
-            self.assertEqual(len(result["top3"]), 3)
-            self.assertIn(result["decision"], ("AUTO TRIAGE", "REFER", "RE-IMAGE"))
-            self.assertTrue(result["diagnosis"]["model"].startswith("MOCK"))
-
-    def test_pipeline_reports_missing_thresholds(self):
-        sys.path.insert(0, str(ROOT / "app"))
-        import demo
-
-        tmp = Path(tempfile.mkdtemp())
-        img = tmp / "case.jpg"
-        make_image(img, np.random.default_rng(10))
-        result = demo.run_pipeline(img, thresholds_path=tmp / "nope.json")
-        self.assertIn("error", result)
 
 
 if __name__ == "__main__":

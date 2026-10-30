@@ -8,8 +8,8 @@
   <meta name="theme-color" content="#F6F7F9" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0F141A" media="(prefers-color-scheme: dark)" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%231B2430%22/><circle cx=%2216%22 cy=%2216%22 r=%227%22 fill=%22none%22 stroke=%22white%22 stroke-width=%223%22/></svg>" />
-  <link rel="stylesheet" href="/static/clinical.css?v=2.1.0" />
-  <script src="/static/theme.js?v=2.1.0"></script>
+  <link rel="stylesheet" href="/static/clinical.css?v=2.3.0" />
+  <script src="/static/theme.js?v=2.3.0"></script>
 </head>
 <body>
   <header class="bar">
@@ -17,6 +17,7 @@
     <span class="bar-note">Research prototype · not a diagnostic device</span>
     <span class="bar-spacer"></span>
     <span class="bar-status" id="status" hidden></span>
+    <span class="bar-status" id="audit-status" hidden></span>
     <button type="button" class="icon-btn" id="theme-btn" title="Theme">Theme: system</button>
     <a class="icon-btn" href="https://github.com/piyushgargog/agentic-dermaguard" target="_blank" rel="noopener">Source</a>
   </header>
@@ -64,6 +65,18 @@
         </div>
         <ul class="cases" id="cases"></ul>
         <p class="empty-note" id="cases-empty">No cases yet. Cases needing review (REFER, RE_IMAGE) are listed first.</p>
+      </section>
+
+      <!-- Run summary: the numbers for a whole submission -->
+      <section class="panel" aria-labelledby="summary-title">
+        <div class="panel-head"><h2 class="panel-title" id="summary-title">Run summary</h2></div>
+        <form class="panel-body" id="summary-form" novalidate>
+          <div class="field"><label for="sub-file">Submission</label><input id="sub-file" type="file" accept=".csv,text/csv" /></div>
+          <div class="field"><label for="lab-file">Labels</label><input id="lab-file" type="file" accept=".csv,text/csv" /></div>
+          <p class="hint">submission.csv (image_id, prediction, decision). Labels (image_id, label) are optional; without them only the counts are shown.</p>
+          <button type="submit" class="btn btn-quiet" id="summary-btn" disabled>Summarize run</button>
+          <p class="error" id="summary-error" role="alert" hidden></p>
+        </form>
       </section>
     </div>
 
@@ -125,6 +138,18 @@
 
         <section class="panel" id="r-agents"></section>
       </article>
+
+      <!-- Run summary report -->
+      <article class="report" id="summary" hidden>
+        <section class="panel">
+          <div class="report-head">
+            <h2 id="s-title">Run summary</h2>
+            <span class="meta" id="s-meta"></span>
+          </div>
+          <div class="stats" id="s-stats"></div>
+        </section>
+        <section class="panel" id="s-body"></section>
+      </article>
     </main>
   </div>
 
@@ -137,7 +162,7 @@
   <dialog id="privacy-dialog" aria-labelledby="privacy-title">
     <h2 id="privacy-title">Privacy and intended use</h2>
     <ul>
-      <li>Images are analysed in server memory and a temporary file that is deleted when the result is returned. Nothing is stored or logged.</li>
+      <li>Images are analysed in server memory and a temporary file that is deleted when the result is returned. No image or metadata value is stored. Each decision appends one hash-only line to a tamper-evident audit chain (image SHA-256, decision, model and config hashes).</li>
       <li>All six agents run on this server. Nothing is sent to any third party, and the page loads nothing from other websites.</li>
       <li>This is a hackathon research prototype. It must not be used for clinical decisions.</li>
     </ul>
@@ -145,6 +170,6 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script src="/static/app.js?v=2.1.0"></script>
+  <script src="/static/app.js?v=2.3.0"></script>
 </body>
 </html>

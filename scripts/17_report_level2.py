@@ -78,10 +78,11 @@ def build_report(records: list[dict], labels: dict) -> dict:
     for k, c in enumerate(CLASSES):
         support = int(cm[k].sum())
         errors = int(support - cm[k][k])
+        off = cm[k].copy()
+        off[k] = -1  # the most frequent wrong prediction, not the (usually larger) diagonal
         per_class_errors[c] = {"support": support, "errors": errors,
                                "recall": round(float(cm[k][k] / support), 4) if support else None,
-                               "top_confusion": (CLASSES[int(cm[k].argmax())]
-                                                 if errors and int(cm[k].argmax()) != k else None)}
+                               "top_confusion": CLASSES[int(off.argmax())] if errors else None}
     return {
         "n": len(records),
         "accuracy": round(float(accuracy_score(y_true, y_pred)), 4),

@@ -171,7 +171,36 @@ real-model timing could not be measured there:
   the `--limit 10` and `--limit 50` smoke runs with the REAL
   SixAgentSystem + checkpoints, and the timing numbers in section 4.
 
-## 7. Acceptance checklist (issue #60)
+## 7. Second-operator reproduction (issue #78)
+
+**Reference** (Piyush's laptop, 31 Oct 00:26, full `SixAgentSystem` on the
+200-image dry-run pack, real images, all six agents):
+`submission.csv` sha256
+`9591604f9a41120aa1646530ac246e31bc034f892f42b2ae193605e44b14958e`,
+decisions AUTO_TRIAGE 116 / REFER 72 / RE_IMAGE 12, 1.98 s/image on CPU.
+This sha256 belongs to the agents and configs on `main` at that time. If any
+agent or config changes before 10 AM (the A3 refit in #69 will), Piyush reruns
+the pack and posts the new reference sha256 on #78.
+
+**Runner-only check (Vaibhav, 31 Oct ~03:55): passed, but it is NOT the
+reproduction yet.** No images or torch were on that machine, so the model
+stages replayed recorded probabilities (section 6). A1 quality, A3, A4 and
+A5 did not see pixels, which is why its counts (151 / 49 / 0, sha256
+`d672950f…`) differ from the reference. Two such runs were byte-identical,
+which shows that the runner, CoordinatorAgent and TriagePolicy are
+deterministic. It does not show that a second machine reproduces the real
+system.
+
+**Still to do before 09:30:** run the exact runbook command on the real
+dry-run pack and check that the sha256 equals `9591604f…`. If it differs,
+post the first differing row on #78.
+
+Lesson already applied: `case_records.jsonl` rationale text changes between
+code versions (newer `main` adds the Bayes cost-ratio sentence), so **both
+operators run fresh clones of the same `main` commit**, compare sha256, and
+only then is the single CSV submitted. Nobody submits on their own.
+
+## 8. Acceptance checklist (issue #60)
 
 - [x] Runbook written (`docs/HIDDEN_RUNBOOK.md`) with the exact commands.
 - [x] Runner supports `--metadata` id verification (both directions).
@@ -182,4 +211,6 @@ real-model timing could not be measured there:
       model stages — see section 6 for the exact scope).
 - [ ] Real-model smoke run + timing on laptop and AWS (tonight, needs the
       checkpoints).
+- [x] Runner determinism on recorded probabilities (issue #78, sha256 d672950f…).
+- [ ] Second-operator reproduction of the real pack: sha256 must equal 9591604f… (issue #78).
 - [ ] 31 Oct 10:00 AM: full run, upload, manifest committed.

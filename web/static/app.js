@@ -2,7 +2,7 @@
  * DermaGuard screening dashboard (web/DESIGN.md, "Clinical Report").
  *
  * Talks to web/server.py: POST /api/analyze (image + optional case_id, age, sex, localization),
- * GET /api/health, GET /api/info. Every dynamic value is inserted with textContent, never
+ * POST /api/run-summary (submission CSV + optional labels CSV), GET /api/health, GET /api/info. Every dynamic value is inserted with textContent, never
  * innerHTML, so nothing from a file name or the server can inject markup.
  */
 
@@ -88,6 +88,7 @@ $("intake").addEventListener("submit", async (e) => {
     renderWorklist();
     openCase(c.id);
     showToast(`${data.image_id}: ${CODE[data.triage.decision]}`);
+    refreshAudit();
     $("intake").reset();
     $("case-id").placeholder = "optional";
     setFile(null);
@@ -185,6 +186,7 @@ function renderReport(c) {
   const decision = r.triage.decision;
   const rule = (fin.trace || r.triage.numbers || {}).rule;
   $("intro").hidden = true;
+  $("summary").hidden = true;
   $("report").hidden = false;
 
   $("r-id").textContent = r.image_id;
@@ -289,7 +291,8 @@ function renderReport(c) {
     Object.keys(rejected).length
       ? table(["Not chosen", "Why"], Object.entries(rejected).map(([k, v]) => [tag(CODE[k], TONE[k]), v]))
       : null,
-    el("p", { class: "hint", text: `Submission row: ${r.csv_row ? `${r.csv_row.image_id}, ${r.csv_row.prediction}, ${r.csv_row.decision}` : "—"}` })));
+    el("p", { class: "hint", text: `Submission row: ${r.csv_row ? `${r.csv_row.image_id}, ${r.csv_row.prediction}, ${r.csv_row.decision}` : "—"}` }),
+    r.audit ? el("p", { class: "hint mono audit-line", text: `Audit entry #${r.audit.seq} · hash ${r.audit.hash.slice(0, 16)}… · prev ${r.audit.prev.slice(0, 16)}… · system ${(r.audit.system_sha256 || "").slice(0, 12)}…` }) : null));
 
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -305,6 +308,101 @@ $("export-btn").addEventListener("click", () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });
 
+// ---------- run summary (the Day 2 demo numbers for a whole submission) ----------
+const CSV_TONE = { AUTO_TRIAGE: "ok", REFER: "warn", RE_IMAGE: "bad" };
+
+function syncSummaryBtn() { $("summary-btn").disabled = !$("sub-file").files.length; }
+for (const ev of ["change", "input"]) $("sub-file").addEventListener(ev, syncSummaryBtn);
+
+$("summary-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const sub = $("sub-file").files[0], lab = $("lab-file").files[0];
+  if (!sub) return;
+  const body = new FormData();
+  body.append("submission", sub);
+  if (lab) body.append("labels", lab);
+  $("summary-btn").disabled = true;
+  $("summary-error").hidden = true;
+  try {
+    const res = await fetch("/api/run-summary", { method: "POST", body });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `The server could not read this file (HTTP ${res.status}).`);
+    renderSummary(data, sub.name, lab ? lab.name : null);
+  } catch (err) {
+    $("summary-error").textContent = err instanceof TypeError ? "Could not reach the server." : err.message;
+    $("summary-error").hidden = false;
+  } finally {
+    syncSummaryBtn();
+  }
+});
+
+function stat(label, value, note, tone) {
+  return el("div", { class: `stat${tone ? ` s-${tone}` : ""}` },
+    el("div", { class: "stat-label", text: label }),
+    el("div", { class: "stat-value", text: value }),
+    el("div", { class: "stat-note", text: note || "" }));
+}
+
+function renderSummary(s, subName, labName) {
+  current = null;
+  renderWorklist();
+  $("intro").hidden = true;
+  $("report").hidden = true;
+  $("summary").hidden = false;
+  const dec = s.decisions;
+  $("s-meta").textContent = `${subName}${labName ? ` · labels ${labName}` : " · no labels"} · ${s.n} cases`;
+
+  const stats = [
+    stat("Cases", String(s.n), s.valid ? "format valid" : `${s.n_problems} format problems`, s.valid ? null : "bad"),
+    stat("AUTO_TRIAGE", String(dec.AUTO_TRIAGE),
+      s.labelled ? `correct ${s.auto_triage.correct} · incorrect ${s.auto_triage.incorrect}` : "no labels: correctness unknown", "ok"),
+    stat("REFER", String(dec.REFER), "sent to a clinician", "warn"),
+    stat("RE_IMAGE", String(dec.RE_IMAGE), "image quality FAIL", "bad"),
+  ];
+  if (s.labelled) {
+    stats.push(stat("Accuracy", num(s.accuracy, 4), "on prediction, every case"),
+      stat("Macro F1", num(s.macro_f1, 4), "7 classes, unweighted"),
+      stat("High-risk auto-triaged", `${s.high_risk_auto_triaged} / ${s.n_high_risk}`, "true mel, bcc, akiec",
+        s.high_risk_auto_triaged ? "bad" : "ok"));
+  } else {
+    stats.push(stat("High-risk predicted, auto", String(s.high_risk_predicted_auto), "prediction mel, bcc or akiec",
+      s.high_risk_predicted_auto ? "bad" : "ok"));
+  }
+  $("s-stats").replaceChildren(...stats);
+
+  const body = $("s-body");
+  body.replaceChildren();
+  body.append(agentSection("1", "Format check", s.valid ? "PASS" : "FAIL",
+    s.valid ? el("p", { text: "Header is exactly image_id,prediction,decision; ids are unique; every prediction is one of the 7 class codes and every decision is AUTO_TRIAGE, REFER or RE_IMAGE." })
+      : list(s.problems)));
+
+  if (s.labelled) {
+    const cm = table(["True ↓  Pred →", ...s.classes, "n"],
+      s.confusion_matrix.map((row, i) => [el("span", { class: "mono", text: s.classes[i] }), ...row, row.reduce((a, b) => a + b, 0)]),
+      s.classes.map((_, j) => j + 1).concat(s.classes.length + 1));
+    cm.classList.add("matrix");
+    cm.querySelectorAll("tbody tr").forEach((tr, i) => tr.querySelectorAll("td").forEach((td, j) => {
+      if (j === i + 1) td.classList.add("diag");
+      else if (j > 0 && j <= s.classes.length && td.textContent === "0") td.classList.add("zero");
+    }));
+    body.append(agentSection("2", "Confusion matrix", null,
+      el("p", { text: "Rows are the true class, columns the prediction. The diagonal is correct." }), cm));
+    body.append(agentSection("3", "Class-wise errors", null,
+      table(["Class", "Support", "Errors", "Recall", "Most confused with"],
+        s.classes.map((c) => {
+          const e = s.per_class_errors[c];
+          return [el("span", { class: "mono", text: c }), e.support, e.errors, e.recall === null ? "—" : num(e.recall, 4), e.top_confusion || "—"];
+        }), [1, 2, 3])));
+  }
+
+  body.append(agentSection(s.labelled ? "4" : "2", "Predictions by decision", null,
+    table(["Prediction", "AUTO_TRIAGE", "REFER", "RE_IMAGE"],
+      s.classes.map((c) => [el("span", { class: "mono", text: c }),
+        ...["AUTO_TRIAGE", "REFER", "RE_IMAGE"].map((d) => s.predictions_by_decision[d][c] || 0)]), [1, 2, 3]),
+    el("p", { class: "hint", text: "Scoring follows the Day 2 brief: accuracy and macro F1 are computed on the prediction for every case; REFER and RE_IMAGE are counted and inspected, not scored as correct." })));
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
 // ---------- status, theme, privacy ----------
 async function refreshStatus() {
   const s = $("status");
@@ -316,6 +414,7 @@ async function refreshStatus() {
     const n = Object.values(info.agents_available || {}).filter(Boolean).length || 6;
     delete s.dataset.state;
     s.textContent = `${n}/6 agents · ${info.models.length} models`;
+    refreshAudit();
   } catch {
     s.hidden = false;
     s.dataset.state = "down";
@@ -323,6 +422,20 @@ async function refreshStatus() {
   }
 }
 refreshStatus();
+
+// The audit chain is re-verified by the server (every hash and link) after each case.
+async function refreshAudit() {
+  try {
+    const a = await (await fetch("/api/audit")).json();
+    const node = $("audit-status");
+    node.hidden = !a.enabled;
+    if (!a.enabled) return;
+    node.dataset.state = a.ok ? "" : "down";
+    node.textContent = a.ok ? `audit chain intact · ${a.n} entries` : `audit chain BROKEN at entry ${a.first_bad}`;
+    node.title = `head ${a.head}
+Merkle root ${a.merkle_root}`;
+  } catch { /* the status bar already shows an unreachable server */ }
+}
 
 const themeBtn = $("theme-btn");
 const THEMES = ["system", "light", "dark"];
