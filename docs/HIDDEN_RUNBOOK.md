@@ -120,8 +120,9 @@ python scripts/20_verify_audit.py --chain outputs/hidden/audit_chain.jsonl     -
 It must print `AUDIT CHAIN INTACT`. Compare `sha256sum outputs/hidden/submission.csv`
 with the second operator's (#78); upload only when both match. If it does
 not print INTACT, STOP — do not upload, do not commit the manifest; find
-the first bad entry it names and tell Piyush. (Demo version of the same
-check: `--tamper-demo` on the chain file, see `docs/DEMO_SCRIPT.md`.)
+the first bad entry it names and tell Piyush. For the live demo, the same
+check with a forged decision: `python scripts/20_verify_audit.py --chain outputs/hidden/audit_chain.jsonl --tamper-demo`
+(the edit is caught by the entry's hash, the next entry's link and the Merkle root).
 
 **Decision log: commit it BEFORE the upload (step 6)**
 ```bash
