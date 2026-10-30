@@ -1,0 +1,47 @@
+> **Dry run, 31 Oct 00:26.** 200 eval images (stratified, seed 7) were copied to a separate folder with
+> the labels removed and run through `scripts/12_run_hidden.py --system` exactly as on event day (all six
+> agents loaded, metadata verified, submission validation PASS, 1.98 s/image on the laptop CPU, 6 m 43 s total).
+> Labels were joined only afterwards for scoring. **These images are part of eval, which was used to fit the
+> class bias, triage, conformal and safety thresholds, so these numbers are optimistic; the out-of-fold
+> estimates in `reports/day1_summary.md` and `reports/level2_ablation.md` are the honest ones.**
+
+# Level 2 report
+
+Records: `case_records.jsonl` · Labels: `val.csv` · Cases: 200
+
+## Headline (scored on prediction, per the Day 2 brief)
+
+- Accuracy: **0.9**
+- Macro F1: **0.8591**
+
+## Decisions
+
+- AUTO_TRIAGE: 116 (correct 115, incorrect 1)
+- REFER: 72
+- RE_IMAGE: 12
+
+## Confusion matrix (rows = true, columns = predicted)
+
+| true \ pred | akiec | bcc | bkl | df | mel | nv | vasc |
+|---|---|---|---|---|---|---|---|
+| akiec | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
+| bcc | 0 | 10 | 0 | 0 | 0 | 1 | 0 |
+| bkl | 1 | 0 | 15 | 0 | 4 | 1 | 0 |
+| df | 0 | 0 | 0 | 1 | 1 | 0 | 0 |
+| mel | 0 | 0 | 0 | 0 | 19 | 4 | 0 |
+| nv | 0 | 0 | 1 | 0 | 7 | 125 | 0 |
+| vasc | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
+
+## Class-wise errors
+
+| Class | Support | Errors | Recall | Most confused with |
+|---|---|---|---|---|
+| akiec | 7 | 0 | 1.0 | - |
+| bcc | 11 | 1 | 0.9091 | - |
+| bkl | 21 | 6 | 0.7143 | - |
+| df | 2 | 1 | 0.5 | - |
+| mel | 23 | 4 | 0.8261 | - |
+| nv | 133 | 8 | 0.9398 | - |
+| vasc | 3 | 0 | 1.0 | - |
+
+> Research prototype. Not a clinically validated diagnostic device.

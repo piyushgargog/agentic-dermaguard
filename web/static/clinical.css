@@ -83,7 +83,7 @@ a { color: var(--link); }
 @media (max-width: 880px) { .layout { grid-template-columns: 1fr; padding: var(--s4); } }
 
 .panel { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius); }
-.panel-head { display: flex; align-items: baseline; justify-content: space-between; padding: var(--s3) var(--s4); border-bottom: 1px solid var(--rule); }
+.panel-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s1) var(--s3); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--rule); }
 .panel-title { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-3); }
 .panel-body { padding: var(--s4); }
 .side { display: flex; flex-direction: column; gap: var(--s4); align-self: start; position: sticky; top: var(--s4); }

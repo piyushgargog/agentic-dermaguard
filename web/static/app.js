@@ -119,7 +119,7 @@ function renderWorklist() {
   }
   const n = (d) => cases.filter((c) => c.result.triage.decision === d).length;
   $("counts").textContent = cases.length
-    ? `${cases.length} · AUTO ${n("AUTO TRIAGE")} · REFER ${n("REFER")} · RE_IMG ${n("RE-IMAGE")}` : "0 cases";
+    ? `${cases.length} cases · ${n("AUTO TRIAGE")} auto · ${n("REFER")} refer · ${n("RE-IMAGE")} re-image` : "0 cases";
   $("cases-empty").hidden = cases.length > 0;
 }
 
@@ -241,12 +241,13 @@ function renderReport(c) {
   });
   const probTable = table(["Class", "Code", "p", ""], probRows, [2]);
   probTable.querySelectorAll("tbody tr td:last-child").forEach((td) => td.classList.add("bar-cell"));
-  const conf = a.A2_conformal, stab = a.A2_stability;
+  const conf = a.A2_conformal, stab = a.A2_stability, unc = a.A2_uncertainty, ev = a.evidence_fusion;
   sections.append(agentSection("A2", "Diagnosis", null,
     kv([["Prediction", `${d.predicted_class} · ${d.class_name}`], ["Probability", num(d.confidence)],
       ["Top-2 margin", num(d.margin)], ["Ensemble", d.model],
       ...(conf ? [[`${Math.round(conf.coverage_target * 100)}% conformal set`, `{${conf.set.join(", ")}}`]] : []),
-      ...(stab ? [["Stability", stab.stable ? "stable under all perturbations" : `switches under ${stab.switched_under.join(", ")}`]] : [])]),
+      ...(stab ? [["Stability", stab.stable ? "stable under all perturbations" : `switches under ${stab.switched_under.join(", ")}`]] : []),
+      ...(unc ? [["Uncertainty (nats)", `total ${num(unc.total)} = aleatoric ${num(unc.aleatoric)} + epistemic ${num(unc.epistemic)}`]] : [])]),
     probTable,
     table(["Model", "Top class", "p"], (d.members || []).map((m) => [m.model, el("span", { class: "mono", text: m.predicted_class }), num(m.confidence)]), [2])));
 
@@ -268,11 +269,18 @@ function renderReport(c) {
       : [el("p", { class: "unavailable", text: "Context agent not loaded in this build." })])));
 
   // A5
+  const agreement = ev
+    ? [el("p", { text: "Evidence concordance (Dempster–Shafer fusion of A2, A3, A4; reliability = 2·AUC − 1 on eval):" }),
+      kv([["Concordance", num(ev.concordance)], ["Belief high-risk", num(ev.belief_high_risk)],
+        ["Plausibility high-risk", num(ev.plausibility_high_risk)], ["Ignorance", num(ev.ignorance)]]),
+      table(["Agents", "Conflict K"], Object.entries(ev.pairwise_conflict || {}).map(([k, v]) => [k, num(v)]), [1])]
+    : [];
   sections.append(agentSection("A5", "Safety review", safety ? safety.level : null,
     ...(safety
       ? [safety.triggers.length ? el("div", { class: "flag-list" }, ...safety.triggers.map((t) => tag(t, safety.veto ? "bad" : "warn"))) : null,
         list(safety.justification || [])]
-      : [])));
+      : []),
+    ...agreement));
 
   // A6
   const rejected = (fin.trace && fin.trace.rejected) || {};
