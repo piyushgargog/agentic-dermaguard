@@ -14,7 +14,6 @@ outputs/*
 *.zip
 
 # Secrets
-configs/api.json
 .env
 
 # Python / tooling

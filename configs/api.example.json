@@ -1,7 +1,0 @@
-{
-  "_comment": "Copy to configs/api.json (git-ignored) once organizers share details. Token goes in env var JAI_API_TOKEN, never in this file.",
-  "endpoint": "https://<pending-from-organizers>",
-  "team_id": "<pending>",
-  "timeout_s": 30,
-  "max_retries": 3
-}

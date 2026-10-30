@@ -148,15 +148,12 @@ def test_end_to_end_scripts(tmp_path=None):
     assert metrics["lesion_disjoint"] is not None and metrics["lesion_disjoint"]["n"] == expected_disjoint
     assert summary.exists() and "Day 1 summary" in summary.read_text()
 
-    config = tmp / "api.json"
-    config.write_text(json.dumps({"endpoint": "https://example.invalid/api", "team_id": "test-team",
-                                  "timeout_s": 30, "max_retries": 3}))
     sub_dir = tmp / "submission"
-    run("scripts/09_submit.py", "--dry-run", "--config", str(config),
-        "--metrics", str(out_dir / "metrics.json"), "--out", str(sub_dir))
-    payload = json.loads((sub_dir / "payload.json").read_text())
-    assert payload["team_id"] == "test-team" and payload["n_val"] == n
-    assert not (sub_dir / "response.json").exists()  # dry run sends nothing
+    run("scripts/09_submit.py", "--metrics", str(out_dir / "metrics.json"), "--cases", str(cases),
+        "--out", str(sub_dir), "--expected-total", str(n))
+    form = json.loads((sub_dir / "l1_form.json").read_text())
+    assert form["total_cases"] == n
+    assert form["correct_predictions"] + form["incorrect_predictions"] == n
 
 
 if __name__ == "__main__":

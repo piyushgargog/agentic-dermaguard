@@ -18,7 +18,7 @@ Classes (fixed order, `dermaguard/labels.py`): `akiec, bcc, bkl, df, mel, nv, va
 dermaguard/   package (labels, schemas, io, data, agents/, orchestrator, metrics)
 scripts/      01_audit_data → 02/03 quality calibration → 04/05 train+predict (GPU)
               → 06 quality on val → 07 orchestrate → 08 evaluate → 09 submit
-configs/      training configs, frozen quality thresholds, api.example.json
+configs/      training configs, frozen quality thresholds, fitted triage policy and class bias
 data/raw/     organizer files (git-ignored, never modified)
 data/splits/  normalized train.csv / val.csv / md5.csv (git-ignored)
 runs/ outputs/ reports/
@@ -37,7 +37,7 @@ python scripts/05_predict_diagnosis.py --run runs/effb0_s42 --split data/splits/
 python scripts/06_run_quality.py --split data/splits/val.csv
 python scripts/07_orchestrate.py
 python scripts/08_evaluate.py
-python scripts/09_submit.py --dry-run
+python scripts/09_submit.py   # prints the 4 Level 1 web-form values (nothing is sent)
 ```
 
 ## Level 2 triage in the pipeline (round 2)

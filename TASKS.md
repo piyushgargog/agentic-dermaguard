@@ -32,11 +32,11 @@ Owns: `dermaguard/agents/quality.py` ✅, `dermaguard/io.py` ✅, `scripts/02_ca
 5. `python scripts/06_run_quality.py --split data/splits/val.csv` and give the outputs to Track D.
 
 ## Track D: Orchestrator, evaluation, submission  (owner: @vaibhavparmarog, issue #4)
-Owns: `dermaguard/orchestrator.py` ⬜, `dermaguard/metrics.py` ⬜, `scripts/07_orchestrate.py` ⬜, `scripts/08_evaluate.py` ⬜, `scripts/09_submit.py` ⬜, `configs/api.json` (local only), `reports/day1_summary.md`
-1. **Now:** get the API endpoint, auth and payload format from the organizers' WhatsApp group. Put the endpoint in `configs/api.json` (git-ignored) and the token in env var `JAI_API_TOKEN`.
+Owns: `dermaguard/orchestrator.py` ⬜, `dermaguard/metrics.py` ⬜, `scripts/07_orchestrate.py` ⬜, `scripts/08_evaluate.py` ⬜, `scripts/09_submit.py` ⬜, `reports/day1_summary.md`
+1. Level 1 is submitted through the organizers' web form (c-thon.vercel.app, Health · Level 1), not an API. No token is needed.
 2. When Track A's `val_probs.csv` and Track C's val quality output arrive: `python scripts/07_orchestrate.py`, then `python scripts/08_evaluate.py`
 3. Write `reports/day1_summary.md` from `outputs/metrics/metrics.json`. Use **only measured numbers**, and include the lesion-disjoint subset.
-4. `python scripts/09_submit.py --dry-run`. The whole team reviews `outputs/submission/payload.json`, then **one** live submit by 19:00.
+4. `python scripts/09_submit.py` prints the 4 form values. The team checks them, then one member types them into the web form before 20:00.
 
 ## Gates
 | Time | Check | If not met |
