@@ -52,6 +52,8 @@ def main() -> None:
     args = ap.parse_args()
 
     df = pd.read_csv(ROOT / args.split)
+    if "dx" not in df.columns and "label" in df.columns:  # data/splits/*.csv contract (scripts/01)
+        df = df.rename(columns={"label": "dx"})
     if "dx" not in df.columns and args.labels:
         df = df.merge(pd.read_csv(args.labels), on="image_id", how="left")
 

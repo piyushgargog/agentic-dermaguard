@@ -37,6 +37,8 @@ from dermaguard.labels import HIGH_RISK  # noqa: E402
 
 def load_labels(split: Path, labels: Path | None) -> pd.DataFrame:
     df = pd.read_csv(split)
+    if "dx" not in df.columns and "label" in df.columns:  # data/splits/*.csv contract (scripts/01)
+        df = df.rename(columns={"label": "dx"})
     if "dx" not in df.columns:
         if labels is None:
             raise SystemExit("split CSV has no 'dx' column; pass --labels with image_id,dx")
