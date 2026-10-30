@@ -38,6 +38,10 @@ Feature table (every feature the report carries):
 |                    | in pixels at the 600x450 work size                 |          | pixels only: no  |
 | diameter_mm        | always None — the images carry no scale reference, | None     | millimetres      |
 |                    | so a millimetre diameter would be invented         |          | cannot be stated |
+| contour            | outer boundary of the chosen mask (boundary        | list of  | explainability   |
+|                    | tracing), evenly subsampled to at most 64 points,  | [x, y]   | (#75): the web   |
+|                    | as [x, y] pairs normalized to [0, 1] of the image; | or None  | report draws it  |
+|                    | None when there is no usable mask                  |          | over the image   |
 
 Segmentation: blurred L* -> Otsu inside the FOV -> lesion is the darker side
 (if that side's area is implausible, the brighter side is tried and the more
@@ -236,6 +240,55 @@ def mask_features(rgb: np.ndarray, mask: np.ndarray, fov: np.ndarray) -> dict:
     }
 
 
+def _trace_boundary(mask: np.ndarray) -> list[tuple[int, int]]:
+    """Ordered outer boundary of a binary mask (Moore-neighbour tracing).
+
+    Starts at the topmost-then-leftmost mask pixel and walks the outer edge.
+    Implemented locally: the project depends on neither scikit-image nor
+    OpenCV. Lesion masks are filled blobs, so the simple stop rule (back at
+    the start pixel) is sufficient."""
+    h, w = mask.shape
+    ys, xs = np.nonzero(mask)
+    start = (int(ys.min()), int(xs[ys == ys.min()].min()))
+    dirs = [(-1, 0), (-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1)]
+    boundary = [start]
+    p, back = start, 6                       # entered start from the west
+    while True:
+        step = None
+        for k in range(1, 9):
+            d = (back + k) % 8
+            q = (p[0] + dirs[d][0], p[1] + dirs[d][1])
+            if 0 <= q[0] < h and 0 <= q[1] < w and mask[q]:
+                step = (q, d)
+                break
+        if step is None:
+            break                            # isolated single pixel
+        q, d = step
+        if q == start and len(boundary) > 1:
+            break
+        boundary.append(q)
+        back = (d + 4) % 8                   # direction from q back to p
+        p = q
+    return boundary
+
+
+def mask_contour(mask: np.ndarray, max_points: int = 64) -> list | None:
+    """The mask's outer boundary as a polygon for the report (#75):
+    [[x, y], ...] with coordinates normalized to [0, 1] of the image frame
+    (pixel centres), evenly subsampled to at most max_points points.
+    None when the mask is empty or too small to outline (< 3 points)."""
+    if mask is None or not mask.any():
+        return None
+    ring = _trace_boundary(mask)
+    if len(ring) < 3:
+        return None
+    if len(ring) > max_points:
+        idx = np.unique(np.linspace(0, len(ring) - 1, max_points).round().astype(int))
+        ring = [ring[i] for i in idx]
+    h, w = mask.shape
+    return [[round((x + 0.5) / w, 4), round((y + 0.5) / h, 4)] for y, x in ring]
+
+
 class LesionAnalysisAgent:
     """A3: ABCD features + train-fitted suspicion score + reliability flags."""
 
@@ -275,7 +328,8 @@ class LesionAnalysisAgent:
         try:
             rgb = to_work_array(load_rgb(path))
         except Exception:
-            return LesionReport(image_id, {}, None, "UNKNOWN", ["image_unreadable"],
+            return LesionReport(image_id, {"contour": None}, None, "UNKNOWN",
+                                ["image_unreadable"],
                                 ["The image could not be read, so no lesion "
                                  "features were measured."]).validate()
 
@@ -295,6 +349,12 @@ class LesionAnalysisAgent:
         feats: dict = {}
         if "segmentation_failed" not in flags:
             feats = mask_features(rgb, mask, fov)
+            # Explainability (#75): the outline of exactly the mask the
+            # features above were measured on. Not a model feature — the
+            # fitted score never reads it, so scores are unchanged.
+            feats["contour"] = mask_contour(mask)
+        else:
+            feats = {"contour": None}        # no usable mask -> no outline
 
         score: Optional[float] = None
         level = "UNKNOWN"
