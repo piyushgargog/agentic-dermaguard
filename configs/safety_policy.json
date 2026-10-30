@@ -4,7 +4,9 @@
     "context_margin": 0.5,
     "use_disagreement": true,
     "use_conformal": true,
-    "tau_flip": 0.0
+    "tau_flip": 0.1667,
+    "tau_mi": 0.0,
+    "tau_conflict": 0.0
   },
   "target_auto_accuracy": 0.97,
   "fit_on": "C:\\Users\\Mahak\\Desktop\\jai 2026 healthcare\\data\\splits\\val.csv"

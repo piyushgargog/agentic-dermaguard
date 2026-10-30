@@ -138,7 +138,11 @@ def fit(cs, triage, target, base: dict, conf, use_flip: bool, use_mi: bool = Fal
     tf = FLIP_RULE if use_flip else 0.0
     best = None
     for tk in k_grid:
-        for t in sorted(grid, key=lambda v: (v == 0, -v)):  # strictest last: keep the most automation
+        # Scan from the least strict setting (0 = trigger off) towards stricter ones and stop at the first
+        # that meets the target, which keeps the most automation. The margin vetoes more as tau grows;
+        # MI vetoes more as tau shrinks, so the two grids are scanned in opposite directions.
+        order = sorted(grid) if key == "tau_margin" else sorted(grid, key=lambda v: (v != 0, -v))
+        for t in order:
             sp = SafetyPolicy(**{**base, key: float(t), "tau_conflict": float(tk), "tau_flip": tf})
             s = summary(run(cs, triage, sp, conf, *agents, fusion=fusion))
             if s["auto_accuracy"] is not None and s["auto_accuracy"] >= target:

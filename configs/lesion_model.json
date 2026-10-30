@@ -1,0 +1,80 @@
+{
+  "features": [
+    "asymmetry",
+    "border_irregularity",
+    "radial_roughness",
+    "color_variation",
+    "n_colors",
+    "area_frac",
+    "eccentricity"
+  ],
+  "coefficients": [
+    -0.12925517703337164,
+    -0.20017548351694023,
+    1.0716399173691646,
+    0.6397151991795628,
+    -0.16280972930395957,
+    0.14652776097964632,
+    -0.3577076876333301
+  ],
+  "intercept": -1.637232667534135,
+  "feature_means": [
+    0.6970709901639353,
+    3.3828758032786865,
+    0.2171236327868861,
+    5.407019278688523,
+    2.320655737704918,
+    0.20118886557377097,
+    0.7005638688524594
+  ],
+  "feature_stds": [
+    0.26819902717957644,
+    4.06500815433369,
+    0.11833165432210496,
+    1.6433460807617164,
+    0.7989334465243303,
+    0.13357395015726176,
+    0.16153835264480051
+  ],
+  "level_percentiles": {
+    "p50": 0.14648468327700886,
+    "p90": 0.3856982833245192
+  },
+  "feature_percentiles": {
+    "asymmetry": {
+      "p50": 0.7065,
+      "p90": 1.0
+    },
+    "border_irregularity": {
+      "p50": 1.8364,
+      "p90": 7.488100000000001
+    },
+    "radial_roughness": {
+      "p50": 0.1843,
+      "p90": 0.40742000000000006
+    },
+    "color_variation": {
+      "p50": 5.1213,
+      "p90": 7.5567400000000005
+    },
+    "n_colors": {
+      "p50": 2.0,
+      "p90": 3.0
+    },
+    "area_frac": {
+      "p50": 0.1698,
+      "p90": 0.3889200000000001
+    },
+    "eccentricity": {
+      "p50": 0.7178,
+      "p90": 0.90076
+    }
+  },
+  "fitted_on": {
+    "split": "data/splits/train.csv",
+    "n_used": 7625,
+    "n_skipped": 137,
+    "n_high_risk": 1470
+  },
+  "note": "Logistic regression on ABCD features, TRAIN split only. Experimental image-analysis score, not a diagnosis."
+}
