@@ -97,7 +97,7 @@ Declared under the hackathon rules (T3, T6).
 design system: `web/static/style.css`, `theme.js` and `fonts/` are copied unchanged from
 [DocuLens](https://github.com/piyushgargog/DocuLens) (MIT, same author).
 `POST /api/analyze` takes a dermoscopy image and returns the quality report, the ensemble
-diagnosis (B0 + ConvNeXt-T, TTA, class-bias correction), the triage decision with reasons, and
+diagnosis (B0 + ConvNeXt-T + B3, TTA, class-bias correction), the triage decision with reasons, and
 a Grad-CAM overlay. Uploaded images are never stored.
 
 ```powershell
