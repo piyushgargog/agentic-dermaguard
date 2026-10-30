@@ -58,6 +58,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from dermaguard.audit import DECISION_CONFIGS, AuditChain, sha256_file, system_fingerprint
 from dermaguard.data import index_images
 from dermaguard.labels import CLASSES
 from dermaguard.orchestrator import combine
@@ -224,6 +225,19 @@ def write_submission(records: list[dict], out_dir: Path) -> dict:
     return {"records": records_path, "submission": submission_path}
 
 
+def write_audit(records: list[dict], image_index: dict, metadata_by_id: dict | None,
+                run_dirs: list, out_dir: Path) -> dict:
+    """Hash-chained audit trail of the run (dermaguard/audit.py): one entry per case binding the
+    image bytes, metadata, full agent record, decision and the exact system. Returns its summary
+    (head hash + Merkle root) for the manifest."""
+    path = out_dir / "audit_chain.jsonl"
+    path.unlink(missing_ok=True)  # a fresh chain per run
+    chain = AuditChain(path, system_fingerprint([_sha256(Path(d) / "model.pt") for d in run_dirs]))
+    for r in records:
+        chain.append(r, sha256_file(image_index[r["image_id"]]), (metadata_by_id or {}).get(r["image_id"]))
+    return {"path": str(path), **chain.summary()}
+
+
 def validate_submission(submission_path, expected_ids: set | None = None,
                         expected_count: int | None = None) -> list[str]:
     """Issue #60 step 3 checks. Returns a list of problems (empty = valid):
@@ -282,9 +296,7 @@ def build_manifest(mode: str, run_dirs: list, image_count: int, elapsed_s: float
         "n_images": image_count,
         "elapsed_s": round(elapsed_s, 2),
         "runs": runs,
-        "configs": {name: _sha256(cfg / name) for name in
-                    ("quality_thresholds.json", "triage_policy.json", "class_bias.json",
-                     "conformal.json", "safety_policy.json")},
+        "configs": {name: _sha256(cfg / name) for name in DECISION_CONFIGS},
         "submission_csv": str(submission_path),
         "submission_sha256": _sha256(submission_path),
         "validation_problems": validation_problems,
@@ -367,6 +379,7 @@ def main():
                                        expected_count=args.expected_count)
         manifest = build_manifest("level2-system", list(args.run), len(records), elapsed,
                                   paths["submission"], problems, ROOT / "configs")
+        manifest["audit"] = write_audit(records, image_index, metadata_by_id, list(args.run), Path(args.out_dir))
         manifest_path = Path(args.out_dir) / "manifest.json"
         manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         dec = Counter(r["csv_row"]["decision"] for r in records)
@@ -374,6 +387,8 @@ def main():
         print(f"wrote {paths['submission']} + {manifest_path}")
         print(f"  decisions: {dict(dec)}")
         print(f"  timing: {elapsed:.1f}s total, {elapsed / max(len(records), 1):.3f}s per image")
+        print(f"  audit chain: {manifest['audit']['n']} entries, head {manifest['audit']['head'][:16]}..., "
+              f"Merkle root {manifest['audit']['merkle_root']} (commit this before uploading)")
         if problems:
             print("SUBMISSION INVALID:")
             for p in problems[:20]:

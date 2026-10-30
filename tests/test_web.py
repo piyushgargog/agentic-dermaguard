@@ -278,5 +278,25 @@ class WebAppTest(unittest.TestCase):
     def test_run_summary_empty_file_400(self):
         self.assertEqual(self.summary("").status_code, 400)
 
+    # -- audit chain -------------------------------------------------------------
+    def test_analyze_appends_to_audit_chain_and_verifies(self):
+        from dermaguard.audit import AuditChain, system_fingerprint
+
+        server.STATE["audit"] = AuditChain(None, system_fingerprint(["fake-sha"]))
+        first = self.analyze("a.jpg", _jpeg_bytes(self.img)).json()["audit"]
+        second = self.analyze("b.jpg", _jpeg_bytes(self.img)).json()["audit"]
+        self.assertEqual(second["prev"], first["hash"])
+        self.assertEqual(second["seq"], 1)
+        a = self.client.get("/api/audit").json()
+        self.assertTrue(a["enabled"] and a["ok"])
+        self.assertEqual(a["n"], 2)
+        server.STATE["audit"].entries[0]["decision"] = "AUTO_TRIAGE" if first["decision"] != "AUTO_TRIAGE" else "REFER"
+        self.assertFalse(self.client.get("/api/audit").json()["ok"])
+
+    def test_audit_disabled_without_chain(self):
+        server.STATE.pop("audit", None)
+        self.assertIsNone(self.analyze("a.jpg", _jpeg_bytes(self.img)).json()["audit"])
+        self.assertEqual(self.client.get("/api/audit").json(), {"enabled": False})
+
 if __name__ == "__main__":
     unittest.main()

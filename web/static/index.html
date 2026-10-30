@@ -8,8 +8,8 @@
   <meta name="theme-color" content="#F6F7F9" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0F141A" media="(prefers-color-scheme: dark)" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%231B2430%22/><circle cx=%2216%22 cy=%2216%22 r=%227%22 fill=%22none%22 stroke=%22white%22 stroke-width=%223%22/></svg>" />
-  <link rel="stylesheet" href="/static/clinical.css?v=2.2.1" />
-  <script src="/static/theme.js?v=2.2.1"></script>
+  <link rel="stylesheet" href="/static/clinical.css?v=2.3.0" />
+  <script src="/static/theme.js?v=2.3.0"></script>
 </head>
 <body>
   <header class="bar">
@@ -17,6 +17,7 @@
     <span class="bar-note">Research prototype · not a diagnostic device</span>
     <span class="bar-spacer"></span>
     <span class="bar-status" id="status" hidden></span>
+    <span class="bar-status" id="audit-status" hidden></span>
     <button type="button" class="icon-btn" id="theme-btn" title="Theme">Theme: system</button>
     <a class="icon-btn" href="https://github.com/piyushgargog/agentic-dermaguard" target="_blank" rel="noopener">Source</a>
   </header>
@@ -161,7 +162,7 @@
   <dialog id="privacy-dialog" aria-labelledby="privacy-title">
     <h2 id="privacy-title">Privacy and intended use</h2>
     <ul>
-      <li>Images are analysed in server memory and a temporary file that is deleted when the result is returned. Nothing is stored or logged.</li>
+      <li>Images are analysed in server memory and a temporary file that is deleted when the result is returned. No image or metadata value is stored. Each decision appends one hash-only line to a tamper-evident audit chain (image SHA-256, decision, model and config hashes).</li>
       <li>All six agents run on this server. Nothing is sent to any third party, and the page loads nothing from other websites.</li>
       <li>This is a hackathon research prototype. It must not be used for clinical decisions.</li>
     </ul>
@@ -169,6 +170,6 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script src="/static/app.js?v=2.2.1"></script>
+  <script src="/static/app.js?v=2.3.0"></script>
 </body>
 </html>
