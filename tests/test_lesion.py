@@ -122,7 +122,8 @@ class LesionAgentTest(unittest.TestCase):
     def test_blank_image_segmentation_failed(self):
         rep = self.no_model.analyze("blank", blank_image())
         self.assertIn("segmentation_failed", rep.reliability_flags)
-        self.assertEqual(rep.features, {})
+        # #75: the only feature key on failure is the (empty) contour slot.
+     self.assertEqual(rep.features, {"contour": None})
         self.assertIsNone(rep.suspicion_score)
         self.assertEqual(rep.suspicion_level, "UNKNOWN")
 
@@ -160,7 +161,37 @@ class LesionAgentTest(unittest.TestCase):
         self.assertIn("hair_occlusion", rep.reliability_flags)
         self.assertIsNone(rep.suspicion_score)
 
-    def test_report_validates_against_schema(self):
+    def test_contour_bbox_matches_ellipse(self):
+     # Issue #75: the round fixture is the ellipse [225,150]-[375,300] in a
+        # 600x450 image; the contour's bounding box must match it to ±3%.
+             contour = self.round.features.get("contour")
+             self.assertIsNotNone(contour)
+             self.assertLessEqual(len(contour), 64)
+             xs = [p[0] for p in contour]
+             ys = [p[1] for p in contour]
+             for got, want in ((min(xs), 225 / 600), (max(xs), 375 / 600),
+                                                         (min(ys), 150 / 450), (max(ys), 300 / 450)):
+            self.assertAlmostEqual(got, want, delta=max(0.03 * want, 0.01))
+        for x, y in contour:
+            self.assertTrue(0.0 <= x <= 1.0 and 0.0 <= y <= 1.0)
+     def test_contour_none_without_mask_and_score_unchanged(self):
+              from dermaguard.agents.lesion import FEATURES, mask_contour
+
+        self.assertIsNone(mask_contour(np.zeros((10, 10), dtype=bool)))
+        tiny = np.zeros((10, 10), dtype=bool)
+        tiny[5, 5] = True
+        self.assertIsNone(mask_contour(tiny))          # < 3 points: no polygon
+        blank = self.no_model.analyze("blank", blank_image())
+        self.assertIsNone(blank.features["contour"])   # no mask -> None, never invented
+        self.assertNotIn("contour", FEATURES)          # not a model feature
+        tmp = Path(tempfile.mkdtemp())
+        agent = LesionAnalysisAgent(model_path=fake_model(tmp, intercept=0.0))
+        rep = agent.analyze("round", round_lesion())
+        self.assertAlmostEqual(rep.suspicion_score, 0.5, places=3)  # unchanged by #75
+        self.assertIsNotNone(rep.features["contour"])
+
+
+def test_report_validates_against_schema(self):
         rep = self.round.validate()
         self.assertIn(rep.suspicion_level, ("LOW", "MODERATE", "HIGH", "UNKNOWN"))
         self.assertEqual(rep.to_dict()["agent"], "lesion_analysis")
