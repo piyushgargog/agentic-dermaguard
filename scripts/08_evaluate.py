@@ -170,6 +170,23 @@ def save_figures(m: dict, fig_dir: Path, probs, labels):
     plt.close(fig)
 
 
+def by_quality_check(cases, rows, probs, labels) -> dict:
+    """Diagnosis accuracy / macro F1 / mean confidence for each quality check's
+    flagged (warn/fail) vs unflagged cases (PLAN section 9: metrics stratified
+    by each flag, not only by overall status)."""
+    from dermaguard.metrics import quality_stratified
+    out = {}
+    check_names = sorted({name for c in cases for name in (c["quality"].get("checks") or {})})
+    for name in check_names:
+        groups = []
+        for i in rows:
+            check = (cases[i]["quality"].get("checks") or {}).get(name) or {}
+            groups.append("flagged" if check.get("flag") in ("warn", "fail") else "unflagged")
+        stats = quality_stratified(groups, labels, probs)
+        out[name] = {"flagged": stats["flagged"], "unflagged": stats["unflagged"]}
+    return out
+
+
 def quality_summary(cases) -> dict:
     """Descriptive quality stats (issue #4): status counts, per-check flag
     rates, and flag rate by true class. No quality accuracy is claimed."""
@@ -210,6 +227,9 @@ def main():
     ap.add_argument("--summary", default=str(ROOT / "reports/day1_summary.md"))
     ap.add_argument("--no-summary", action="store_true")
     ap.add_argument("--bootstrap", type=int, default=1000, help="bootstrap resamples (0 = skip)")
+    ap.add_argument("--probs", default=None,
+                    help="val_probs.csv from scripts/05; when given, the TTA stream is "
+                         "evaluated side-by-side with the stream stored in the cases")
     args = ap.parse_args()
 
     cases = load_cases(args.cases)
@@ -247,6 +267,20 @@ def main():
     baseline_all_nv["class"] = "nv"
 
     any_tta = any(c.get("diagnosis", {}).get("tta") for c in cases if c.get("diagnosis"))
+    tta_metrics = full if any_tta else None
+    if args.probs:
+        # Side-by-side TTA comparison (PLAN section 9): evaluate the tta_p_*
+        # stream from the predictions CSV for exactly the evaluated rows.
+        from dermaguard.agents.diagnosis import results_from_probs_csv
+        tta_by_id = results_from_probs_csv(args.probs, tta=True)
+        keep, tta_probs = [], []
+        for k, i in enumerate(rows):
+            res = tta_by_id.get(cases[i]["image_id"])
+            if res is not None:
+                keep.append(k)
+                tta_probs.append([res.probabilities[cls] for cls in CLASSES])
+        if keep:
+            tta_metrics = evaluate([labels[k] for k in keep], np.array(tta_probs, dtype=float))
     metrics = {
         "meta": {
             "n_cases": len(cases),
@@ -259,10 +293,11 @@ def main():
         },
         "full": full,
         "lesion_disjoint": None,
-        "tta": full if any_tta else None,
+        "tta": tta_metrics,
         "baseline_all_nv": baseline_all_nv,
         "quality": quality_summary(cases),
         "by_quality_status": quality_stratified(statuses, labels, probs),
+        "by_quality_check": by_quality_check(cases, rows, probs, labels),
     }
     d_idx = [k for k, d in enumerate(disjoint) if d]
     if d_idx:

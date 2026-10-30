@@ -49,13 +49,14 @@ def main():
     diagnosis_by_id = {k: v.to_dict() for k, v in results_from_probs_csv(args.probs, tta=args.tta).items()}
     ground_truth = dict(zip(image_ids, split["label"].astype(str)))
 
-    # Issue #4: the ids must match across all three inputs.
+    # Ids must match across the inputs: an id that is not in the split is a
+    # hard error. A split id with no quality report / diagnosis is NOT dropped
+    # (PLAN section 12): combine_many records it as an ERROR quality report /
+    # null diagnosis, and the counts are printed below.
     split_ids = set(image_ids)
     for name, ids in (("quality", set(quality_by_id)), ("diagnosis", set(diagnosis_by_id))):
-        assert ids == split_ids, (
-            f"{name} ids do not match the split: "
-            f"{len(split_ids - ids)} missing from {name} (e.g. {sorted(split_ids - ids)[:5]}), "
-            f"{len(ids - split_ids)} extra in {name} (e.g. {sorted(ids - split_ids)[:5]})")
+        extra = ids - split_ids
+        assert not extra, f"{name} contains {len(extra)} ids outside the split, e.g. {sorted(extra)[:5]}"
 
     records = combine_many(image_ids, quality_by_id, diagnosis_by_id, ground_truth)
     for rec in records:

@@ -3,9 +3,11 @@
 Safety rules (docs/PLAN.md section 11, issue #4):
   --dry-run writes outputs/submission/payload.json only. Nothing is sent.
   --live performs ONE submission flow: token from env JAI_API_TOKEN (never
-  written to disk or printed), endpoint from configs/api.json (git-ignored),
-  30 s timeout, up to 3 retries with exponential backoff on 5xx / connection
-  errors only - never on 4xx. Request (token redacted) and response are
+  written to disk or printed), endpoint from configs/api.json (git-ignored,
+  must be https), 30 s timeout, up to 3 retries with exponential backoff on
+  5xx and on connection errors known to precede processing - never on 4xx,
+  and never after an ambiguous failure such as a read timeout. All attempts
+  carry one Idempotency-Key. Request (token redacted) and response are
   logged under outputs/submission/.
   With neither flag the script refuses: dry-run first, team review, then live.
 
@@ -22,6 +24,7 @@ import json
 import os
 import sys
 import time
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,6 +57,7 @@ def build_payload(metrics: dict) -> dict:
         "ece": full["ece"],
         "brier": full["brier"],
         "quality_counts": meta["quality_counts"],
+        "quality_per_check_flag_rates": (metrics.get("quality") or {}).get("per_check_flag_rates"),
         "reliability_counts": meta["reliability_counts"],
         "classes": CLASSES,
         "disclaimer": "Research prototype; not a clinically validated diagnostic device.",
@@ -100,8 +104,9 @@ def main():
         return
 
     endpoint = str(config.get("endpoint") or "")
-    if not endpoint or "<pending" in endpoint:
-        raise SystemExit("configs/api.json has no real endpoint yet - get it from the organizers first")
+    if not endpoint.startswith("https://") or "<pending" in endpoint:
+        raise SystemExit("configs/api.json needs a real https:// endpoint - "
+                         "get it from the organizers first (the token is never sent over http)")
     token = os.environ.get("JAI_API_TOKEN")
     if not token:
         raise SystemExit("JAI_API_TOKEN is not set in the environment")
@@ -110,23 +115,38 @@ def main():
 
     timeout = float(config.get("timeout_s", 30))
     max_retries = int(config.get("max_retries", 3))
-    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    total_attempts = 1 + max_retries  # the initial POST plus up to max_retries retries
+    # One idempotency key for the whole submission, reused across retries, so a
+    # retry after an ambiguous failure cannot create a duplicate submission.
+    idempotency_key = uuid.uuid4().hex
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json",
+               "Idempotency-Key": idempotency_key}
     log = {"endpoint": endpoint, "headers": {"Authorization": "Bearer <redacted>",
-                                             "Content-Type": "application/json"},
+                                             "Content-Type": "application/json",
+                                             "Idempotency-Key": idempotency_key},
            "attempts": []}
     response_body = None
-    for attempt in range(1, max_retries + 1):
+    for attempt in range(1, total_attempts + 1):
         try:
             resp = requests.post(endpoint, json=payload, headers=headers, timeout=timeout)
-        except requests.RequestException as e:
+        except (requests.ConnectionError, requests.ConnectTimeout) as e:
+            # The request never reached the server, so a retry cannot duplicate it.
             log["attempts"].append({"attempt": attempt, "error": f"{type(e).__name__}: {e}"})
-            if attempt == max_retries:
+            if attempt == total_attempts:
                 (out / "request_log.json").write_text(json.dumps(log, indent=2), encoding="utf-8")
-                raise SystemExit(f"submission failed after {max_retries} attempts: {e}")
+                raise SystemExit(f"submission failed after {total_attempts} attempts: {e}")
             time.sleep(2 ** attempt)
             continue
+        except requests.RequestException as e:
+            # Ambiguous failure (e.g. a read timeout after the server may have
+            # accepted the POST): do not retry blindly and risk a duplicate.
+            log["attempts"].append({"attempt": attempt, "error": f"{type(e).__name__}: {e}",
+                                    "note": "ambiguous failure - not retried"})
+            (out / "request_log.json").write_text(json.dumps(log, indent=2), encoding="utf-8")
+            raise SystemExit(f"submission outcome unknown ({type(e).__name__}: {e}); not retried. "
+                             "Check with the organizers before submitting again.")
         log["attempts"].append({"attempt": attempt, "status": resp.status_code})
-        if resp.status_code >= 500 and attempt < max_retries:
+        if resp.status_code >= 500 and attempt < total_attempts:
             time.sleep(2 ** attempt)
             continue
         response_body = {"status": resp.status_code, "body": resp.text}

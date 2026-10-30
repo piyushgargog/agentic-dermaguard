@@ -17,16 +17,18 @@ import json
 from pathlib import Path
 from typing import Optional
 
-from .schemas import QUALITY_STATUSES, CaseRecord, DiagnosisResult, QualityReport
+from .schemas import CaseRecord, DiagnosisResult, QualityReport
 
 
 def _quality_dict(quality) -> dict:
-    """Accept a QualityReport or its dict form; return a validated dict."""
+    """Accept a QualityReport or its dict form; return a validated dict.
+    Dict inputs are rebuilt as a QualityReport and validated, so an invalid
+    report (e.g. PASS with quality_score=None) can never slip through."""
     if isinstance(quality, QualityReport):
         return quality.validate().to_dict()
     if isinstance(quality, dict):
-        assert quality.get("status") in QUALITY_STATUSES, quality.get("status")
-        return quality
+        fields = {f for f in QualityReport.__dataclass_fields__}
+        return QualityReport(**{k: v for k, v in quality.items() if k in fields}).validate().to_dict()
     raise TypeError(f"quality must be QualityReport or dict, got {type(quality).__name__}")
 
 
@@ -36,7 +38,8 @@ def _diagnosis_dict(diagnosis) -> Optional[dict]:
     if isinstance(diagnosis, DiagnosisResult):
         return diagnosis.validate().to_dict()
     if isinstance(diagnosis, dict):
-        return diagnosis
+        fields = {f for f in DiagnosisResult.__dataclass_fields__}
+        return DiagnosisResult(**{k: v for k, v in diagnosis.items() if k in fields}).validate().to_dict()
     raise TypeError(f"diagnosis must be DiagnosisResult, dict or None, got {type(diagnosis).__name__}")
 
 
@@ -107,6 +110,7 @@ def load_quality_jsonl(path) -> dict:
             line = line.strip()
             if line:
                 rec = json.loads(line)
+                assert rec["image_id"] not in out, f"duplicate quality report for {rec['image_id']}"
                 out[rec["image_id"]] = _quality_dict(rec)
     return out
 

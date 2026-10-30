@@ -18,20 +18,20 @@ import pandas as pd
 
 from dermaguard.labels import CLASSES
 from dermaguard.metrics import classification_metrics, evaluate
-from dermaguard.orchestrator import combine, triage_policy
+from dermaguard.orchestrator import combine, combine_many, triage_policy
 from dermaguard.schemas import DiagnosisResult, QualityReport
 
 
-def quality(status):
-    return QualityReport(image_id="x", status=status,
+def quality(status, image_id="x"):
+    return QualityReport(image_id=image_id, status=status,
                          quality_score=None if status == "ERROR" else 0.9,
                          checks={}, reasons=[f"fake {status}"], elapsed_ms=1.0).to_dict()
 
 
-def diagnosis(cls="nv", conf=0.9):
+def diagnosis(cls="nv", conf=0.9, image_id="x"):
     probs = [(1 - conf) / 6.0] * len(CLASSES)
     probs[CLASSES.index(cls)] = conf
-    return DiagnosisResult.from_probs("x", probs, "efficientnet_b0", "fakesha", False).to_dict()
+    return DiagnosisResult.from_probs(image_id, probs, "efficientnet_b0", "fakesha", False).to_dict()
 
 
 def test_combine_rules():
@@ -47,6 +47,17 @@ def test_combine_rules():
     assert (r.reliability, r.provisional_decision) == ("unassessable", "RE-IMAGE")
     assert r.diagnosis is None
     r.validate()
+
+
+def test_combine_many_missing_quality_becomes_error():
+    # An image with no quality report at all is preserved, as an ERROR case.
+    records = combine_many(["a", "b"], {"a": quality("PASS", "a")},
+                           {"a": diagnosis(image_id="a"), "b": diagnosis(image_id="b")})
+    assert len(records) == 2
+    missing = records[1]
+    assert missing.image_id == "b" and missing.quality["status"] == "ERROR"
+    assert (missing.reliability, missing.provisional_decision) == ("unassessable", "RE-IMAGE")
+    missing.validate()
 
 
 def test_triage_stub_returns_no_decision():
@@ -77,8 +88,10 @@ def _write_fake_inputs(tmp: Path, n_per_class=3):
     for ci, cls in enumerate(CLASSES):
         for j in range(n_per_class):
             image_id = f"ISIC_{k:07d}"
+            lesion_idx = k // 2  # two images share a lesion; membership is per-lesion
             rows.append({"image_id": image_id, "label": cls,
-                         "lesion_id": f"HAM_{k // 2:05d}", "lesion_in_train": k % 4 == 0})
+                         "lesion_id": f"HAM_{lesion_idx:05d}",
+                         "lesion_in_train": lesion_idx % 4 == 0})
             p = rng.random(len(CLASSES)) * 0.2
             p[ci] += 0.8
             p = p / p.sum()
@@ -123,12 +136,15 @@ def test_end_to_end_scripts(tmp_path=None):
     summary = tmp / "day1_summary.md"
     run("scripts/08_evaluate.py", "--cases", str(cases), "--split", str(split),
         "--out", str(out_dir), "--fig-dir", str(tmp / "figures"), "--summary", str(summary),
-        "--bootstrap", "50")
+        "--bootstrap", "50", "--probs", str(probs))
     metrics = json.loads((out_dir / "metrics.json").read_text())
     assert metrics["full"]["n"] == n
     assert metrics["baseline_all_nv"]["class"] == "nv"
     assert metrics["quality"]["status_counts"] and metrics["by_quality_status"]
-    expected_disjoint = sum(1 for k in range(n) if k % 4 != 0)  # rows with lesion_in_train False
+    assert metrics["tta"] is not None and metrics["tta"]["n"] == n  # side-by-side via --probs
+    assert "by_quality_check" in metrics
+    split_df = pd.read_csv(split)
+    expected_disjoint = int((split_df["lesion_in_train"] == False).sum())  # noqa: E712 - CSV bool column
     assert metrics["lesion_disjoint"] is not None and metrics["lesion_disjoint"]["n"] == expected_disjoint
     assert summary.exists() and "Day 1 summary" in summary.read_text()
 
@@ -145,6 +161,7 @@ def test_end_to_end_scripts(tmp_path=None):
 
 if __name__ == "__main__":
     test_combine_rules()
+    test_combine_many_missing_quality_becomes_error()
     test_triage_stub_returns_no_decision()
     test_metrics_perfect_predictions()
     test_end_to_end_scripts()

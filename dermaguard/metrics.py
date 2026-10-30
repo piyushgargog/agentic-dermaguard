@@ -68,8 +68,8 @@ def classification_metrics(y_true: np.ndarray, probs: np.ndarray) -> dict:
         "n": int(len(y_true)),
         "accuracy": float(accuracy_score(y_true, y_pred)),
         "balanced_accuracy": float(balanced_accuracy_score(y_true, y_pred)),
-        "macro_f1": float(f1_score(y_true, y_pred, average="macro", zero_division=0)),
-        "weighted_f1": float(f1_score(y_true, y_pred, average="weighted", zero_division=0)),
+        "macro_f1": float(f1_score(y_true, y_pred, average="macro", labels=list(range(N_CLASSES)), zero_division=0)),
+        "weighted_f1": float(f1_score(y_true, y_pred, average="weighted", labels=list(range(N_CLASSES)), zero_division=0)),
         "per_class": {c: {"precision": float(precision[i]), "recall": float(recall[i]),
                           "f1": float(f1[i]), "support": int(support[i])}
                       for i, c in enumerate(CLASSES)},
@@ -85,7 +85,7 @@ def classification_metrics(y_true: np.ndarray, probs: np.ndarray) -> dict:
         "majority_baseline": {
             "class": CLASSES[majority],
             "accuracy": float(accuracy_score(y_true, majority_pred)),
-            "macro_f1": float(f1_score(y_true, majority_pred, average="macro", zero_division=0)),
+            "macro_f1": float(f1_score(y_true, majority_pred, average="macro", labels=list(range(N_CLASSES)), zero_division=0)),
         },
     }
 
@@ -107,7 +107,7 @@ def lesion_clustered_bootstrap(y_true: np.ndarray, probs: np.ndarray, groups,
         idx = np.concatenate([members[i] for i in pick])
         y_hat = probs[idx].argmax(1)
         accs.append(accuracy_score(y_true[idx], y_hat))
-        f1s.append(f1_score(y_true[idx], y_hat, average="macro", zero_division=0))
+        f1s.append(f1_score(y_true[idx], y_hat, average="macro", labels=list(range(N_CLASSES)), zero_division=0))
 
     def ci(vals):
         lo, hi = np.percentile(vals, [2.5, 97.5])
@@ -140,7 +140,8 @@ def quality_stratified(statuses, y_true_labels, probs: np.ndarray) -> dict:
     probs = np.asarray(probs, dtype=float)
     y_pred = probs.argmax(1)
     out = {}
-    for status in ("PASS", "WARN", "FAIL", "ERROR"):
+    ordered = list(dict.fromkeys(["PASS", "WARN", "FAIL", "ERROR", *sorted(set(statuses))]))
+    for status in ordered:
         m = np.array([s == status for s in statuses])
         if not m.any():
             out[status] = {"n": 0, "accuracy": None, "macro_f1": None, "mean_confidence": None}
@@ -148,7 +149,7 @@ def quality_stratified(statuses, y_true_labels, probs: np.ndarray) -> dict:
         out[status] = {
             "n": int(m.sum()),
             "accuracy": float(accuracy_score(y_true[m], y_pred[m])),
-            "macro_f1": float(f1_score(y_true[m], y_pred[m], average="macro", zero_division=0)),
+            "macro_f1": float(f1_score(y_true[m], y_pred[m], average="macro", labels=list(range(N_CLASSES)), zero_division=0)),
             "mean_confidence": float(probs[m].max(1).mean()),
         }
     return out
