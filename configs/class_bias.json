@@ -1,0 +1,54 @@
+{
+  "bias": {
+    "akiec": 0.7,
+    "bcc": -0.2,
+    "bkl": -0.1,
+    "df": -0.4,
+    "mel": 0.4,
+    "nv": 0.0,
+    "vasc": -3.0
+  },
+  "tta": true,
+  "objective": "macro_f1",
+  "fit_on": "C:\\Users\\Mahak\\Desktop\\jai 2026 healthcare\\data\\splits\\val.csv",
+  "probs": "runs/ens_b0_cnxt/val_probs.csv",
+  "folds": [
+    {
+      "fold": 0,
+      "bias": {
+        "akiec": 0.4,
+        "bcc": 0.4,
+        "bkl": 0.0,
+        "df": -0.4,
+        "mel": -0.1,
+        "nv": 0.0,
+        "vasc": 0.0
+      },
+      "fit_macro_f1": 0.8301
+    },
+    {
+      "fold": 1,
+      "bias": {
+        "akiec": 0.7,
+        "bcc": -0.1,
+        "bkl": 0.0,
+        "df": 0.0,
+        "mel": 0.5,
+        "nv": 0.0,
+        "vasc": -3.0
+      },
+      "fit_macro_f1": 0.8302
+    }
+  ],
+  "oof_before": {
+    "accuracy": 0.8722966014418125,
+    "balanced_accuracy": 0.7995265643340274,
+    "macro_f1": 0.8030145134638194
+  },
+  "oof_after": {
+    "accuracy": 0.872811534500515,
+    "balanced_accuracy": 0.8103427052604645,
+    "macro_f1": 0.8079713645875267
+  },
+  "note": "Fit on the organizers' dev set (eval). Reported numbers are out-of-fold (lesion-grouped 2-fold)."
+}
