@@ -33,7 +33,9 @@ from dermaguard.labels import CLASSES, normalize_label
 ID_COLS = ["image_id", "image", "isic_id", "image_name", "filename", "file_name", "id"]
 LABEL_COLS = ["dx", "label", "diagnosis", "class", "target", "lesion_type"]
 LESION_COLS = ["lesion_id", "lesion"]
-EXPECTED = {"train": 7815, "val": 2000}
+# Counts from the organizer data pack README/manifest (Health/training, Health/eval).
+# The problem statement said 7,815 / 2,000; the released pack is 7,762 / 1,942.
+EXPECTED = {"train": 7762, "val": 1942}
 
 
 def extract_archives(raw: Path):

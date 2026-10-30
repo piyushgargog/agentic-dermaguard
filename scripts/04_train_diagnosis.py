@@ -90,7 +90,8 @@ def main():
         val_df = val_df.sample(256, random_state=cfg["seed"])
         cfg["epochs"], cfg["warmup_epochs"] = 1, 0
     else:
-        assert len(train_df) == 7815, f"expected 7815 train images, got {len(train_df)}"
+        # Organizer data pack: 7,762 training images (problem statement said 7,815).
+        assert len(train_df) == 7762, f"expected 7762 train images, got {len(train_df)}"
     print(f"train={len(train_df)} val={len(val_df)}")
 
     t = time.time()
