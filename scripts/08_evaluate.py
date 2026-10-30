@@ -271,6 +271,12 @@ def triage_summary(cases, triage_report_path=None) -> dict | None:
     they carry decisions (scripts/07 --policy), plus the out-of-fold numbers
     from scripts/10's triage_report.json when that file exists."""
     decided = [c for c in cases if c.get("provisional_decision")]
+    # Level 1 alone only ever assigns RE-IMAGE (FAIL/ERROR / missing diagnosis).
+    # AUTO TRIAGE / REFER can only come from a fitted policy, so the local
+    # Level 2 stats are computed only when at least one such decision exists;
+    # otherwise the cases carry no Level 2 result to measure.
+    if not any(c["provisional_decision"] in ("AUTO TRIAGE", "REFER") for c in decided):
+        decided = []
     report_oof = None
     if triage_report_path and Path(triage_report_path).exists():
         rep = json.loads(Path(triage_report_path).read_text())

@@ -168,12 +168,14 @@ def test_hidden_runner_with_fake_agents(tmp_path=None):
 
     class FakeDiagnosis:
         def predict(self, image_id, path, tta=False):
+            Image.open(path).verify()  # like the real agent: unreadable image raises
             return diagnosis(image_id, "mel" if image_id.endswith("1") else "nv", 0.9)
 
     records = mod.run_hidden(index, FakeQuality(), FakeDiagnosis(), policy=POLICY)
     assert len(records) == len(index) == 7  # nothing dropped, corrupt file included
     by_id = {r["image_id"]: r for r in records}
     assert by_id["HID_BAD"]["quality"]["status"] == "ERROR"
+    assert by_id["HID_BAD"]["diagnosis"] is None  # failed diagnosis stays null, never invented
     assert by_id["HID_BAD"]["provisional_decision"] == "RE-IMAGE"
     assert by_id["HID_0001"]["provisional_decision"] == "REFER"  # mel at 0.9
     assert by_id["HID_0000"]["provisional_decision"] == "AUTO TRIAGE"

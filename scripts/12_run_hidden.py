@@ -114,7 +114,9 @@ def main():
     image_index = index_images([args.images])
     if not image_index:
         raise SystemExit(f"no images found under {args.images}")
-    if args.limit:
+    if args.limit is not None:
+        if args.limit < 1:
+            raise SystemExit(f"--limit must be >= 1, got {args.limit}")
         image_index = dict(sorted(image_index.items())[:args.limit])
     print(f"{len(image_index)} images indexed under {args.images}")
 
@@ -134,6 +136,9 @@ def main():
     print(f"diagnosis model: {diagnosis_agent.meta['model']} (checkpoint sha256 {diagnosis_agent.sha[:12]}...)")
 
     policy = None
+    if args.policy and not Path(args.policy).exists():
+        raise SystemExit(f"triage policy not found: {args.policy} "
+                         "(fit it with scripts/10_fit_triage.py, or omit --policy for Level 1 only)")
     policy_path = args.policy or (ROOT / "configs/triage_policy.json")
     if Path(policy_path).exists():
         from dermaguard.triage import TriagePolicy
