@@ -5,13 +5,17 @@
   GET  /api/info      models, checkpoints, policy and disclaimer
   POST /api/analyze   multipart image -> quality report, ensemble diagnosis, triage
                       decision with reasons, Grad-CAM overlay (PNG data URL)
+  GET  /api/audit     verify the hash-chained audit trail of this server's decisions
   POST /api/run-summary  submission CSV (+ optional labels CSV) -> format checks, decision counts
                       and, with labels, accuracy, macro F1, confusion matrix, class-wise errors
 
-Uploaded images are processed in memory/a temp file and never stored.
+Uploaded images are processed in memory/a temp file and never stored. Each decision appends one
+hash-only line to an audit chain (dermaguard/audit.py): image SHA-256, decision, model/config hashes;
+no pixels and no metadata values.
 Run:  uvicorn web.server:app --host 0.0.0.0 --port 8000
 Config (env): DERMAGUARD_RUNS (comma-separated run dirs, default: the two shipped runs that
-exist), DERMAGUARD_DEVICE (cpu/cuda), DERMAGUARD_MAX_MB (default 15).
+exist), DERMAGUARD_DEVICE (cpu/cuda), DERMAGUARD_MAX_MB (default 15),
+DERMAGUARD_AUDIT (audit chain file, default outputs/audit/web_audit.jsonl; "off" disables).
 """
 
 from __future__ import annotations
@@ -60,6 +64,10 @@ def load_agents() -> None:
     STATE["system"] = system
     STATE["quality"], STATE["diagnosis"], STATE["policy"] = system.quality, system.diagnosis, system.triage
     STATE["runs"] = runs
+    audit = os.environ.get("DERMAGUARD_AUDIT", str(ROOT / "outputs" / "audit" / "web_audit.jsonl"))
+    if audit != "off":
+        from dermaguard.audit import AuditChain, system_fingerprint
+        STATE["audit"] = AuditChain(audit, system_fingerprint([a.sha for a in system.diagnosis.agents]))
 
 
 @asynccontextmanager
@@ -173,6 +181,8 @@ def analyze(file: UploadFile = File(...), case_id: str = Form(""), age: str = Fo
         with LOCK:
             out = STATE["system"].analyze(image_id, path, metadata)
             gradcam_png, gradcam_model = _gradcam_png(path)
+            from dermaguard.audit import sha256_bytes
+            audit = STATE["audit"].append(out, sha256_bytes(data), metadata) if "audit" in STATE else None
 
     quality, diagnosis, members, final = out["A1_quality"], out["A2_diagnosis"], out["A2_members"], out["A6_final"]
     if diagnosis is None:
@@ -198,6 +208,7 @@ def analyze(file: UploadFile = File(...), case_id: str = Form(""), age: str = Fo
         "agents": {k: out.get(k) for k in ("agents_available", "A2_conformal", "A2_stability", "A2_uncertainty",
                                            "evidence_fusion", "A3_lesion", "A4_context", "A5_safety", "A6_final")},
         "csv_row": out["csv_row"],
+        "audit": audit,
         "gradcam": gradcam_png,
         "gradcam_model": gradcam_model,
         "disclaimer": DISCLAIMER,
@@ -214,6 +225,18 @@ def _read_csv_upload(upload: UploadFile, what: str) -> str:
         return data.decode("utf-8")
     except UnicodeDecodeError:
         raise HTTPException(415, f"The {what} is not a UTF-8 CSV file.")
+
+
+@app.get("/api/audit")
+def audit_status():
+    """Recompute every hash and link of this server's audit chain."""
+    if "audit" not in STATE:
+        return {"enabled": False}
+    from dermaguard.audit import verify
+
+    with LOCK:
+        res = verify(STATE["audit"].entries)
+    return {"enabled": True, **res, "system_sha256": STATE["audit"].system.get("sha256")}
 
 
 @app.post("/api/run-summary")
