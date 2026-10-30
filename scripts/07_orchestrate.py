@@ -47,7 +47,8 @@ def main():
 
     quality_by_id = load_quality_jsonl(args.quality)
     diagnosis_by_id = {k: v.to_dict() for k, v in results_from_probs_csv(args.probs, tta=args.tta).items()}
-    ground_truth = dict(zip(image_ids, split["label"].astype(str)))
+    # The event-day hidden set has no labels: records then carry ground_truth=None.
+    ground_truth = dict(zip(image_ids, split["label"].astype(str))) if "label" in split else {}
 
     # Ids must match across the inputs: an id that is not in the split is a
     # hard error. A split id with no quality report / diagnosis is NOT dropped

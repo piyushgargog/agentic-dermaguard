@@ -183,7 +183,9 @@ def by_quality_check(cases, rows, probs, labels) -> dict:
             check = (cases[i]["quality"].get("checks") or {}).get(name) or {}
             groups.append("flagged" if check.get("flag") in ("warn", "fail") else "unflagged")
         stats = quality_stratified(groups, labels, probs)
-        out[name] = {"flagged": stats["flagged"], "unflagged": stats["unflagged"]}
+        empty = {"n": 0, "accuracy": None, "macro_f1": None, "mean_confidence": None}
+        # A check that flags no image (or every image) has only one group.
+        out[name] = {"flagged": stats.get("flagged", empty), "unflagged": stats.get("unflagged", empty)}
     return out
 
 
