@@ -174,9 +174,28 @@ def test_metadata_schema_tolerance(tmp_path=None):
         pass
 
 
+def test_metadata_excel_bom_and_duplicate_field_columns(tmp_path=None):
+    """An Excel-saved CSV starts with a UTF-8 BOM (the first header would read
+    '\ufeffimage_id'); two columns for one field keep the first non-empty value."""
+    import tempfile
+    tmp = Path(tmp_path) if tmp_path else Path(tempfile.mkdtemp())
+    mod = _load()
+    idx = _index(2)
+    p = tmp / "meta_bom.csv"
+    with open(p, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["image_id", "sex", "gender", "localization"])
+        w.writerow(["IMG_0000", "", "F", "back"])
+        w.writerow(["IMG_0001", "male", "", "face"])
+    meta = mod.load_metadata(p, idx)
+    assert meta["IMG_0000"]["sex"] == "female"
+    assert meta["IMG_0001"]["sex"] == "male"
+
+
 if __name__ == "__main__":
     test_metadata_verification()
     test_system_run_submission_and_validation()
     test_validator_catches_problems()
     test_metadata_schema_tolerance()
     print("all Level 2 hidden-set tests passed")
+    test_metadata_excel_bom_and_duplicate_field_columns()

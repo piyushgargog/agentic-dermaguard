@@ -212,7 +212,7 @@ def load_metadata(path, image_index: dict) -> dict:
     (issue #82, see COLUMN_ALIASES) and a mapping + coverage report is
     printed; a field with zero coverage prints a WARNING but does not
     abort — the run continues with that context field missing."""
-    with open(path, newline="", encoding="utf-8") as f:
+    with open(path, newline="", encoding="utf-8-sig") as f:  # -sig: an Excel-saved CSV starts with a BOM
         reader = csv.DictReader(f)
         raw_fields = reader.fieldnames or []
         rows = list(reader)
@@ -229,7 +229,10 @@ def load_metadata(path, image_index: dict) -> dict:
         raise SystemExit(f"metadata CSV {path} must have an image_id column")
     norm_rows = []
     for r in rows:
-        nr = {col_map[k]: v for k, v in r.items() if k in col_map}
+        nr = {}
+        for k, v in r.items():  # two columns for one field (sex + gender): keep the first non-empty
+            if k in col_map and not str(nr.get(col_map[k]) or "").strip():
+                nr[col_map[k]] = v
         if "sex" in nr:
             nr["sex"] = _norm_sex(nr["sex"])
         if "localization" in nr:
