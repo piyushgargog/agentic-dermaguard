@@ -58,9 +58,10 @@ class DiagnosisAgent:
         return probs.cpu()
 
     def predict(self, image_id: str, path, tta: bool = False) -> DiagnosisResult:
+        from ..data import cache_view
         from ..io import load_rgb
 
-        x = self.transform(load_rgb(path)).unsqueeze(0)
+        x = self.transform(cache_view(load_rgb(path))).unsqueeze(0)
         probs = self.predict_batch(x, tta=tta)[0].tolist()
         return DiagnosisResult.from_probs(image_id, probs, self.meta["model"], self.sha, tta).validate()
 

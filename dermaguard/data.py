@@ -33,25 +33,42 @@ def index_images(dirs) -> dict:
 def load_split(csv_path, image_dirs=None) -> pd.DataFrame:
     """Read a normalized split CSV (image_id,label,lesion_id,...) and resolve paths."""
     df = pd.read_csv(csv_path)
-    assert set(df["label"]) <= set(CLASSES), set(df["label"]) - set(CLASSES)
+    has_label = "label" in df.columns  # unlabeled (hidden test) splits are allowed
+    if has_label:
+        assert set(df["label"]) <= set(CLASSES), set(df["label"]) - set(CLASSES)
     if image_dirs:
         index = index_images(image_dirs)
         missing = [i for i in df["image_id"] if i not in index]
         if missing:
             raise FileNotFoundError(f"{len(missing)} images not found, e.g. {missing[:5]}")
         df["path"] = df["image_id"].map(index)
-    df["y"] = df["label"].map(CLASS_TO_IDX)
+    df["y"] = df["label"].map(CLASS_TO_IDX) if has_label else -1
     return df
+
+
+def _cache_resize(img: Image.Image) -> Image.Image:
+    w, h = img.size
+    s = CACHE_SHORT_SIDE / min(w, h)
+    return img.resize((round(w * s), round(h * s)), Image.BICUBIC)
+
+
+def cache_view(img: Image.Image) -> Image.Image:
+    """The exact pixels the model was trained and evaluated on: 256px short-side bicubic
+    resize + JPEG q95 round trip, as written by build_cache. Single-image inference must
+    use this too, or predictions drift from the val numbers (train/serve skew)."""
+    import io
+
+    buf = io.BytesIO()
+    _cache_resize(img).save(buf, format="JPEG", quality=95)
+    buf.seek(0)
+    return Image.open(buf).convert("RGB")
 
 
 def _cache_one(args):
     src, dst = args
     if os.path.exists(dst):
         return dst
-    img = load_rgb(src)
-    w, h = img.size
-    s = CACHE_SHORT_SIDE / min(w, h)
-    img.resize((round(w * s), round(h * s)), Image.BICUBIC).save(dst, quality=95)
+    _cache_resize(load_rgb(src)).save(dst, quality=95)
     return dst
 
 
