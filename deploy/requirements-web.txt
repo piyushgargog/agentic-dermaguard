@@ -1,0 +1,5 @@
+# Web server + Diagnosis Agent inference (torch/torchvision come from the CPU index in the Dockerfile)
+timm
+fastapi
+uvicorn[standard]
+python-multipart

@@ -1,0 +1,13 @@
+.git
+data/
+runs/
+outputs/
+notebooks/
+reports/
+**/__pycache__
+*.pt
+*.pth
+*.zip
+*.pem
+.env
+configs/api.json
