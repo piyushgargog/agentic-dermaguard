@@ -178,14 +178,26 @@ def by_quality_check(cases, rows, probs, labels) -> dict:
     out = {}
     check_names = sorted({name for c in cases for name in (c["quality"].get("checks") or {})})
     for name in check_names:
-        groups = []
-        for i in rows:
+        keep, groups = [], []
+        for k, i in enumerate(rows):
             check = (cases[i]["quality"].get("checks") or {}).get(name) or {}
-            groups.append("flagged" if check.get("flag") in ("warn", "fail") else "unflagged")
-        stats = quality_stratified(groups, labels, probs)
+            flag = check.get("flag")
+            if flag in ("warn", "fail"):
+                keep.append(k)
+                groups.append("flagged")
+            elif flag == "ok":
+                keep.append(k)
+                groups.append("unflagged")
+            # absent or unknown flag: the case is unassessed for this check and
+            # is excluded from both groups (e.g. ERROR quality reports).
         empty = {"n": 0, "accuracy": None, "macro_f1": None, "mean_confidence": None}
-        # A check that flags no image (or every image) has only one group.
-        out[name] = {"flagged": stats.get("flagged", empty), "unflagged": stats.get("unflagged", empty)}
+        if keep:
+            stats = quality_stratified(groups, [labels[k] for k in keep], probs[keep])
+            # A check that flags no image (or every image) has only one group.
+            out[name] = {"flagged": stats.get("flagged", dict(empty)),
+                         "unflagged": stats.get("unflagged", dict(empty))}
+        else:
+            out[name] = {"flagged": dict(empty), "unflagged": dict(empty)}
     return out
 
 
@@ -282,7 +294,11 @@ def main():
                 keep.append(k)
                 tta_probs.append([res.probabilities[cls] for cls in CLASSES])
         if keep:
-            tta_metrics = evaluate([labels[k] for k in keep], np.array(tta_probs, dtype=float))
+            tta_labels = [labels[k] for k in keep]
+            tta_groups = [groups[k] for k in keep]
+            tta_metrics = (evaluate(tta_labels, np.array(tta_probs, dtype=float),
+                                    groups=tta_groups, n_resamples=n_boot or 1000)
+                           if n_boot else evaluate(tta_labels, np.array(tta_probs, dtype=float)))
     metrics = {
         "meta": {
             "n_cases": len(cases),
