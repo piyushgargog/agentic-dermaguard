@@ -96,6 +96,20 @@ class WebAppTest(unittest.TestCase):
     def analyze(self, name, data, ctype="image/jpeg"):
         return self.client.post("/api/analyze", files={"file": (name, data, ctype)})
 
+    def test_analyze_includes_a3_contour_field(self):
+        # Issue #75: the A3 block carries the segmentation contour to the client:
+        # a polygon of [x, y] points in [0, 1] (<= 64), or None when there is no
+        # usable mask. Never absent, never fabricated.
+        resp = self.analyze("lesion.jpg", _jpeg_bytes(self.img))
+        self.assertEqual(resp.status_code, 200)
+        features = resp.json()["agents"]["A3_lesion"]["features"]
+        self.assertIn("contour", features)
+        contour = features["contour"]
+        if contour is not None:
+            self.assertLessEqual(len(contour), 64)
+            for x, y in contour:
+                self.assertTrue(0.0 <= x <= 1.0 and 0.0 <= y <= 1.0)
+
     # -- basics -------------------------------------------------------------
     def test_health_200(self):
         r = self.client.get("/api/health")

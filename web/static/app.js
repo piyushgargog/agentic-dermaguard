@@ -217,7 +217,10 @@ function renderReport(c) {
     chainCell("A6", "Coordinator", CODE[decision], rule ? `rule ${rule}` : "", TONE[decision], decidedBy === "A6"));
 
   $("r-img").src = c.url;
-  $("r-img-cap").textContent = `Submitted image · age ${c.intake.age || "—"} · ${c.intake.sex || "sex —"} · ${c.intake.site || "site —"}`;
+  outlineContour = lesion && lesion.features ? lesion.features.contour : null;
+  drawOutline();
+  $("r-img-cap").textContent = `Submitted image · age ${c.intake.age || "—"} · ${c.intake.sex || "sex —"} · ${c.intake.site || "site —"}`
+      + (lesion ? (outlineContour ? " · A3 segmentation outline in blue" : " · A3 outline unavailable (no reliable segmentation)") : "");
   $("r-cam").hidden = !r.gradcam;
   if (r.gradcam) $("r-cam").src = r.gradcam;
   $("r-cam-cap").textContent = r.gradcam
@@ -256,7 +259,7 @@ function renderReport(c) {
   // A3
   sections.append(agentSection("A3", "Lesion analysis", lesion ? lesion.suspicion_level : null,
     ...(lesion
-      ? [kv(Object.entries(lesion.features || {}).map(([k, v]) => [k.replace(/_/g, " "), num(v)])),
+      ? [kv(Object.entries(lesion.features || {}).filter(([k]) => k !== "contour").map(([k, v]) => [k.replace(/_/g, " "), num(v)])),
         lesion.reliability_flags.length ? el("div", { class: "flag-list" }, ...lesion.reliability_flags.map((f) => tag(f, "warn"))) : null,
         list(lesion.reasons || [])]
       : [el("p", { class: "unavailable", text: "Lesion analysis agent not loaded in this build." })])));
@@ -297,6 +300,30 @@ function renderReport(c) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
+// ---------- A3 outline overlay (#75) ----------
+// The contour arrives normalized to the original image; the figure displays
+// it with object-fit: cover in a 4:3 box, so the points are mapped into the
+// cover-cropped space from the natural aspect ratio. Until the image loads
+// (natural size unknown) the raw points are drawn and the load event redraws
+// them exactly. SVG attributes are set with setAttribute (CSP: no inline
+// style attributes anywhere).
+let outlineContour = null;
+function drawOutline() {
+  const svg = $("r-outline"), line = $("r-outline-line"), img = $("r-img");
+  const show = !!(outlineContour && outlineContour.length >= 3 && $("outline-toggle").checked);
+  svg.hidden = !show;
+  if (!show) return;
+  let pts = outlineContour;
+  const nw = img.naturalWidth, nh = img.naturalHeight, box = 4 / 3;
+  if (nw && nh) {
+    const ar = nw / nh;
+    if (ar > box) { const f = box / ar, off = (1 - f) / 2; pts = pts.map(([x, y]) => [(x - off) / f, y]); }
+    else if (ar < box) { const f = ar / box, off = (1 - f) / 2; pts = pts.map(([x, y]) => [x, (y - off) / f]); }
+  }
+  line.setAttribute("points", pts.map(([x, y]) => `${x},${y}`).join(" "));
+}
+$("outline-toggle").addEventListener("change", drawOutline);
+$("r-img").addEventListener("load", drawOutline);
 $("export-btn").addEventListener("click", () => {
   const c = cases.find((x) => x.id === current);
   if (!c) return;
