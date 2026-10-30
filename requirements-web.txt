@@ -1,0 +1,7 @@
+# Web app (web/server.py). torch/torchvision are installed from the PyTorch CPU index
+# in the Dockerfile, so the image never pulls the CUDA wheels.
+-r requirements.txt
+timm==1.0.30
+fastapi
+uvicorn[standard]
+python-multipart
