@@ -1,4 +1,4 @@
-"""Evaluation metrics for the Diagnosis Agent (issue #4, docs/PLAN.md section 9).
+"""Evaluation metrics for the Diagnosis Agent (issue #4).
 
 Pure measurement: nothing is fit on validation data here. Reports accuracy,
 balanced accuracy, macro/weighted F1, per-class precision/recall/F1, the

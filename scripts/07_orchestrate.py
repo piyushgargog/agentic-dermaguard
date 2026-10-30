@@ -1,6 +1,6 @@
 """Orchestrate: join Track A probabilities + Track C quality reports into CaseRecords.
 
-Inputs (defaults follow README / TASKS.md):
+Inputs (defaults follow README):
   --probs   runs/effb0_s42/val_probs.csv        (scripts/05 output, from Track A)
   --quality outputs/quality/val_quality.jsonl   (scripts/06 output, from Track C)
   --split   data/splits/val.csv                 (image_id, label, lesion_id, ...)

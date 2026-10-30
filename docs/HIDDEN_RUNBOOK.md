@@ -15,15 +15,20 @@ laptop fails; the laptop if AWS fails. Source: issue #60.
 ## 1. What runs
 
 `scripts/12_run_hidden.py --system` drives `dermaguard/pipeline.py`'s
-`SixAgentSystem` (A1 quality → A2 ensemble diagnosis with TTA + class bias
-→ A5 safety → A6 coordinator) over every image and writes:
+`SixAgentSystem` (A1 quality → A2 ensemble diagnosis with TTA + class bias,
+conformal set, uncertainty and stability probe → A3 lesion analysis → A4
+context from the metadata → evidence fusion → A5 safety → A6 coordinator)
+over every image and writes:
 
 - `outputs/hidden/submission.csv` — header exactly
   `image_id,prediction,decision`; decisions in `AUTO_TRIAGE` / `REFER` /
   `RE_IMAGE` (the coordinator's CSV mapping).
 - `outputs/hidden/case_records.jsonl` — the full SixAgentSystem record per
   image (all agents' outputs + rationale).
-- `outputs/hidden/manifest.json` — the decision log (step 6).
+- `outputs/hidden/audit_chain.jsonl` — one hash-chained audit entry per
+  image (image, metadata, record, checkpoints and configs as SHA-256).
+- `outputs/hidden/manifest.json` — the decision log: checkpoint and config
+  hashes, submission sha256, and the audit chain's head and Merkle root.
 
 The command validates the submission in-process (step 3 checks) and exits
 non-zero if anything is invalid. Do not upload a file the command rejected.
@@ -38,9 +43,10 @@ non-zero if anything is invalid. Do not upload a file the command rejected.
       (If B3 is not ready, run with the two available runs — the ensemble
       averages whatever `--run` lists; record the change in the manifest
       and tell Piyush BEFORE running, not after.)
-- [ ] Configs present in `configs/`: `quality_thresholds.json`,
-      `triage_policy.json`, `class_bias.json`, `conformal.json`,
-      `safety_policy.json`.
+- [ ] Configs present in `configs/` (all 8 are hashed into the manifest):
+      `quality_thresholds.json`, `class_bias.json`, `triage_policy.json`,
+      `conformal.json`, `safety_policy.json`, `lesion_model.json`,
+      `context_prior.json`, `evidence.json`.
 - [ ] Disk: the hidden pack + `outputs/hidden/` (records are ~10–20 KB per
       image → a few MB for 200).
 - [ ] Organizers' upload link/API noted (announced on the day); team login
@@ -101,33 +107,50 @@ python scripts/12_run_hidden.py --images data/hidden \
 Checks (issue #60, step 3): header exactly `image_id,prediction,decision`;
 exactly 200 rows; unique ids; id set identical to the image files;
 prediction one of `akiec bcc bkl df mel nv vasc`; decision one of
-`AUTO_TRIAGE REFER RE_IMAGE`. A row whose diagnosis failed gets an empty
-prediction and FAILS validation on purpose — find that image, inspect it,
-and decide with Piyush; never hand-edit the CSV to make it pass.
+`AUTO_TRIAGE REFER RE_IMAGE`. An image whose diagnosis failed (unreadable
+file) gets `RE_IMAGE` with prediction `nv` (the majority class, so the CSV
+stays valid) and its record says "Diagnosis failed": run
+`grep -c "Diagnosis failed" outputs/hidden/case_records.jsonl` and tell
+Piyush if it is not 0. Never hand-edit the CSV.
 
-**Upload (when the organizers announce the link)**
-- Upload `outputs/hidden/submission.csv` via the announced link/API.
-- Save the response (screenshot + any response file) next to the outputs;
-  post the confirmation in the team chat and on issue #60.
+**Verify the audit chain**
+```bash
+python scripts/20_verify_audit.py --chain outputs/hidden/audit_chain.jsonl     --records outputs/hidden/case_records.jsonl --images data/hidden
+```
+It must print `AUDIT CHAIN INTACT`. Compare `sha256sum outputs/hidden/submission.csv`
+with the second operator's (#78); upload only when both match.
 
-**Decision log (step 6)**
+**Decision log: commit it BEFORE the upload (step 6)**
 ```bash
 cp outputs/hidden/manifest.json reports/hidden_submission_manifest.json
 ```
 The manifest records: mode, timestamp, image count, elapsed time, every
-run dir with its checkpoint sha256, sha256 of all five configs, the
-submission's sha256, and the validation result. Commit
-`reports/hidden_submission_manifest.json` (it contains hashes, not data).
+run dir with its checkpoint sha256, sha256 of all 8 decision configs, the
+submission's sha256, the validation result, and the audit chain's head and
+Merkle root. Commit and push `reports/hidden_submission_manifest.json`
+(hashes only, no data) **before** uploading: the commit time then proves
+the submitted decisions were fixed before any score came back.
+
+**Upload (when the organizers announce the link; Piyush confirms first)**
+- Upload `outputs/hidden/submission.csv` via the announced link/API.
+- Save the response (screenshot + any response file) next to the outputs;
+  post the confirmation in the team chat and on issue #60.
+- For the demo: open the dashboard's Run summary with the submission CSV
+  (decision counts; with labels, if the organizers release them, every
+  number the brief asks for).
 
 ## 4. Timing
 
 - Runner overhead measured in the 30 Oct plumbing dry run: negligible
   (0.0002 s/image excluding model inference). Real per-image time is
   dominated by the ensemble: 3 models × TTA on CPU.
-- **Measure on both machines tonight** with the smoke command above
-  (`--limit 10`, then `--limit 50`) and write the numbers here before
-  10:00 AM: laptop CPU: _TBC tonight_ s/image → est. _TBC_ min for 200;
-  AWS: _TBC tonight_ s/image → est. _TBC_ min for 200.
+- Measured with the real `SixAgentSystem` (3 checkpoints, all six agents,
+  stability probe) on the 200-image dry-run pack: **laptop CPU 1.98 s/image
+  → 6 m 43 s for 200** (31 Oct 00:26, machine otherwise idle). With the CPU
+  shared it took **6.44 s/image → 21 min** (04:22: a Windows background
+  service was using ~6 cores). Before 10:00: pause Windows Update, close the
+  browser and video calls (and any AI noise-cancel app), run nothing else.
+  AWS: measured by Prateek on #79.
 - If the projected full run exceeds the slot on the laptop, run on AWS
   from the start — do not start on one machine and switch mid-run.
 
@@ -187,14 +210,15 @@ real-model timing could not be measured there:
 
 ## 7. Second-operator reproduction (issue #78)
 
-**Reference** (Piyush's laptop, 31 Oct 00:26, full `SixAgentSystem` on the
-200-image dry-run pack, real images, all six agents):
+**Reference** (Piyush's laptop, 31 Oct 04:22, final `main` after #69, #88, #89 and #90; full
+`SixAgentSystem` on the 200-image dry-run pack, real images, all six agents):
 `submission.csv` sha256
-`9591604f9a41120aa1646530ac246e31bc034f892f42b2ae193605e44b14958e`,
-decisions AUTO_TRIAGE 116 / REFER 72 / RE_IMAGE 12, 1.98 s/image on CPU.
-This sha256 belongs to the agents and configs on `main` at that time. If any
-agent or config changes before 10 AM (the A3 refit in #69 will), Piyush reruns
-the pack and posts the new reference sha256 on #78.
+`dd7de3ff13526b097c6c9f09aabb22f9f2336b1b0660627614eb97aea230f03e`,
+decisions AUTO_TRIAGE 117 / REFER 71 / RE_IMAGE 12, audit Merkle root
+`f4c6216576152f72cb994bb204bca45997776090b3d1b10ff16d33acb5c0e5f3`.
+(The 00:26 reference `9591604f…` is superseded: A3 and the instability rule changed since.)
+If any agent or config changes again before 10 AM, Piyush reruns the pack and posts the new sha256 on #78.
+The pack is `dermaguard_dryrun_pack.zip` (200 images + `metadata.csv`, no labels), shared by Piyush.
 
 **Runner-only check (Vaibhav, 31 Oct ~03:55): passed, but it is NOT the
 reproduction yet.** No images or torch were on that machine, so the model
@@ -206,7 +230,7 @@ deterministic. It does not show that a second machine reproduces the real
 system.
 
 **Still to do before 09:30:** run the exact runbook command on the real
-dry-run pack and check that the sha256 equals `9591604f…`. If it differs,
+dry-run pack and check that the sha256 equals `dd7de3ff…`. If it differs,
 post the first differing row on #78.
 
 Lesson already applied: `case_records.jsonl` rationale text changes between
@@ -223,8 +247,8 @@ only then is the single CSV submitted. Nobody submits on their own.
 - [x] Validator implements all step-3 checks, runnable standalone.
 - [x] 200-image dry run of the procedure executed and validated (stand-in
       model stages — see section 6 for the exact scope).
-- [ ] Real-model smoke run + timing on laptop and AWS (tonight, needs the
-      checkpoints).
+- [ ] Real-model timing on AWS (#79).
 - [x] Runner determinism on recorded probabilities (issue #78, sha256 d672950f…).
-- [ ] Second-operator reproduction of the real pack: sha256 must equal 9591604f… (issue #78).
+- [x] Real-model run on the laptop: validation PASS, audit chain INTACT, 1.98 s/image idle (00:26), 6.44 s/image with the CPU shared (04:22).
+- [ ] Second-operator reproduction of the real pack: sha256 must equal dd7de3ff… (issue #78).
 - [ ] 31 Oct 10:00 AM: full run, upload, manifest committed.

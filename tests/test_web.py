@@ -8,10 +8,10 @@ network needed. Image fixtures are synthetic (tests.test_track_c_quality).
 Covers the issue's matrix: health 200; analyze returns quality + diagnosis
 + decision; a bad file returns 415; an oversize file returns 413 — plus the
 edge cases from the checklist (empty file, corrupt jpg, tiny 50x50, PNG with
-alpha, two uploads in a row, filename traversal, decompression-bomb header)
-and the DocuLens parity anchors served in the page (topbar, theme button,
-dropzone, chat view, sidebar list, footer, privacy dialog, toasts) with the
-security/privacy headers. Two regression tests pin bugs found in QA:
+alpha, two uploads in a row, filename traversal, decompression-bomb header),
+the dashboard structure served in the page (intake, worklist, run summary,
+agent chain, theme button, footer, privacy dialog), the run summary and the
+audit chain endpoints, and the security/privacy headers. Two regression tests pin bugs found in QA:
   * /api/info returned 500 (KeyError) when agents were not loaded -> 503.
   * An image whose header declares huge dimensions crashed analyze with an
     uncaught PIL DecompressionBombError -> 413.
