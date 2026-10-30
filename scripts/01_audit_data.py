@@ -96,7 +96,8 @@ def inspect_image(path):
             g = np.asarray(im.convert("L").resize((9, 8), Image.BILINEAR), dtype=np.int16)
         bits = (g[:, 1:] > g[:, :-1]).flatten()
         dhash = int("".join("1" if b else "0" for b in bits), 2)
-        return {"md5": md5, "w": size[0], "h": size[1], "mode": mode, "dhash": dhash, "error": None}
+        # hex string: a 64-bit int would become a lossy float in pandas next to None
+        return {"md5": md5, "w": size[0], "h": size[1], "mode": mode, "dhash": f"{dhash:016x}", "error": None}
     except Exception as e:
         return {"md5": None, "w": None, "h": None, "mode": None, "dhash": None,
                 "error": f"{type(e).__name__}: {e}"}
@@ -105,10 +106,10 @@ def inspect_image(path):
 def near_duplicates(train_hashes, val_hashes, max_dist=4):
     """Cross-split dHash pairs within Hamming distance max_dist (vectorized popcount)."""
     t_ids, t = zip(*train_hashes) if train_hashes else ((), ())
-    t = np.array(t, dtype=np.uint64)
+    t = np.array([int(h, 16) for h in t], dtype=np.uint64)
     pairs = []
     for vid, vh in val_hashes:
-        x = np.bitwise_xor(t, np.uint64(vh))
+        x = np.bitwise_xor(t, np.uint64(int(vh, 16)))
         d = np.unpackbits(x.view(np.uint8).reshape(-1, 8), axis=1).sum(1)
         for j in np.nonzero(d <= max_dist)[0]:
             pairs.append({"val": vid, "train": t_ids[j], "hamming": int(d[j])})
@@ -129,7 +130,7 @@ def main():
     ap.add_argument("--val-csv")
     ap.add_argument("--image-dirs", nargs="+", help="defaults to --raw")
     ap.add_argument("--workers", type=int, default=8)
-    ap.add_argument("--no-strict", action="store_true", help="don't fail on unexpected row counts")
+    ap.add_argument("--no-strict", action="store_true", help="don't exit 1 on problems (row counts, missing/unreadable images, duplicate ids, absent classes)")
     args = ap.parse_args()
 
     raw, out, audit_out = Path(args.raw), Path(args.out), Path(args.audit_out)
@@ -150,7 +151,8 @@ def main():
     print(f"indexed {len(index)} image files")
 
     audit = {"train_csv": str(train_csv), "val_csv": str(val_csv), "n_image_files_indexed": len(index)}
-    problems = []
+    problems = []  # fail the run (strict)
+    warnings = []  # properties of the organizer split: report loudly, never block training
     for name, df in splits.items():
         dup = df["image_id"][df["image_id"].duplicated()].tolist()
         missing = [i for i in df["image_id"] if i not in index]
@@ -162,6 +164,11 @@ def main():
             problems.append(f"{name}: expected {EXPECTED[name]} rows, got {len(df)}")
         if missing:
             problems.append(f"{name}: {len(missing)} images missing on disk")
+        if dup:
+            problems.append(f"{name}: {len(dup)} duplicate image_ids")
+        absent = [k for k, v in audit[name]["classes"].items() if v["n"] == 0]
+        if absent:
+            problems.append(f"{name}: classes with no images: {absent}")
 
     # Per-image integrity + hashes.
     rows = []
@@ -171,7 +178,7 @@ def main():
             infos = list(ex.map(inspect_image, present["path"], chunksize=32))
         for iid, info in zip(present["image_id"], infos):
             rows.append({"image_id": iid, "split": name, **info})
-    info = pd.DataFrame(rows)
+    info = pd.DataFrame(rows, columns=["image_id", "split", "md5", "w", "h", "mode", "dhash", "error"])
     info[["image_id", "split", "md5"]].to_csv(out / "md5.csv", index=False)
     bad = info[info["error"].notna()]
     audit["unreadable"] = bad[["image_id", "split", "error"]].to_dict("records")
@@ -204,7 +211,16 @@ def main():
 
     meta_cols = [c for c in tr.columns if c not in ("image_id", "label", "lesion_id", "path")]
     audit["metadata_missing_pct"] = {c: round(100 * float(tr[c].isna().mean()), 2) for c in meta_cols}
+    lk = audit["leakage_lesion"]
+    if isinstance(lk, dict) and lk["shared_lesions"]:
+        warnings.append(f"lesion leakage: {lk['val_images_with_lesion_in_train']} val images share a "
+                        "lesion_id with train (report lesion-disjoint metrics too)")
+    if exact:
+        warnings.append(f"{len(exact)} val images are byte-identical to a train image")
+    if near:
+        warnings.append(f"{audit['leakage_near_dhash']['n_val_images']} val images near-duplicate a train image")
     audit["problems"] = problems
+    audit["warnings"] = warnings
 
     tr.to_csv(out / "train.csv", index=False)
     va.to_csv(out / "val.csv", index=False)
@@ -220,6 +236,8 @@ def main():
     print("lesion leakage:", audit["leakage_lesion"])
     print("exact dup val->train:", len(exact), "| near-dup pairs:", len(near))
     print(f"wrote {out / 'train.csv'}, {out / 'val.csv'}, {out / 'md5.csv'}, {audit_out / 'audit.json'}")
+    if warnings:
+        print("\nWARNINGS:", *warnings, sep="\n  - ")
     if problems:
         print("\nPROBLEMS:", *problems, sep="\n  - ")
         if not args.no_strict:
