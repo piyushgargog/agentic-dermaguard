@@ -37,11 +37,11 @@ Records: `case_records.jsonl` · Labels: `val.csv` · Cases: 200
 | Class | Support | Errors | Recall | Most confused with |
 |---|---|---|---|---|
 | akiec | 7 | 0 | 1.0 | - |
-| bcc | 11 | 1 | 0.9091 | - |
-| bkl | 21 | 6 | 0.7143 | - |
-| df | 2 | 1 | 0.5 | - |
-| mel | 23 | 4 | 0.8261 | - |
-| nv | 133 | 8 | 0.9398 | - |
+| bcc | 11 | 1 | 0.9091 | nv |
+| bkl | 21 | 6 | 0.7143 | mel |
+| df | 2 | 1 | 0.5 | mel |
+| mel | 23 | 4 | 0.8261 | nv |
+| nv | 133 | 8 | 0.9398 | mel |
 | vasc | 3 | 0 | 1.0 | - |
 
 > Research prototype. Not a clinically validated diagnostic device.
