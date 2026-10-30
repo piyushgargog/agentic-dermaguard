@@ -1,0 +1,105 @@
+"""A5 Safety Agent: reviews A1-A4 for conflicts or unsafe automatic decisions.
+
+A VETO blocks AUTO TRIAGE (the Coordinator then refers the case). Every trigger has a code and a
+plain-language justification. Parameters live in configs/safety_policy.json and are fit on eval
+with lesion-grouped cross-fitting (scripts/18_fit_safety.py); none is hand-picked.
+
+Triggers (contract: docs/LEVEL2_AGENTS.md):
+  model_disagreement           ensemble members predict different classes (no parameter).
+                               On eval, AUTO TRIAGE cases with any disagreement were 71% correct
+                               vs 96% overall.
+  low_confidence               top-2 margin of the final probabilities < tau_margin.
+  lesion_suspicion_vs_benign   A3 suspicion HIGH while the predicted class is benign.
+  context_risk_vs_benign       A4 risk HIGH, predicted class benign, and calibrated P(high-risk)
+                               at least context_margin x the referral threshold.
+  degraded_image_borderline    A1 WARN with calibrated P(high-risk) at least 0.5 x the threshold
+                               (CAUTION: the triage policy already lowers the threshold on WARN).
+  unreliable_lesion_evidence   A3 could not analyze the lesion (CAUTION only).
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Optional
+
+import numpy as np
+
+from ..io import PROJECT_ROOT
+from ..labels import CLASS_NAMES, CLASSES, HIGH_RISK
+from ..schemas import SafetyReport
+
+DEFAULT_SAFETY = PROJECT_ROOT / "configs" / "safety_policy.json"
+
+
+@dataclass
+class SafetyPolicy:
+    tau_margin: float = 0.0          # 0 disables the low-confidence trigger
+    context_margin: float = 0.5      # fraction of the referral threshold for the context trigger
+    use_disagreement: bool = True
+
+    @classmethod
+    def load(cls, path=DEFAULT_SAFETY) -> "SafetyPolicy":
+        p = Path(path)
+        return cls(**json.loads(p.read_text())["policy"]) if p.exists() else cls()
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+class SafetyAgent:
+    def __init__(self, triage_policy, policy: Optional[SafetyPolicy] = None):
+        self.triage = triage_policy          # dermaguard.triage.TriagePolicy (calibration + threshold)
+        self.policy = policy or SafetyPolicy.load()
+
+    def review(self, quality: dict, diagnosis: Optional[dict], members: Optional[list] = None,
+               lesion: Optional[dict] = None, context: Optional[dict] = None) -> SafetyReport:
+        image_id = quality.get("image_id", "unknown")
+        triggers, why, caution = [], [], []
+        if diagnosis is None:  # nothing to automate; the Coordinator re-images
+            return SafetyReport(image_id, "OK", False, [], ["No diagnosis to review."]).validate()
+
+        raw = np.array([[diagnosis["probabilities"][c] for c in CLASSES]], dtype=float)
+        p = self.triage.calibrated(raw)[0]
+        hr_idx = [CLASSES.index(c) for c in CLASSES if c in HIGH_RISK]
+        p_high = float(p[hr_idx].sum())
+        thr = self.triage.tau_risk * (self.triage.warn_risk_scale if quality.get("status") == "WARN" else 1.0)
+        pred = diagnosis["predicted_class"]
+        benign = pred not in HIGH_RISK
+        top2 = np.sort(raw[0])[-2:]
+        margin = float(top2[1] - top2[0])
+
+        if self.policy.use_disagreement and members and len({m["predicted_class"] for m in members}) > 1:
+            votes = ", ".join(f"{m['model']} → {m['predicted_class']}" for m in members)
+            triggers.append("model_disagreement")
+            why.append(f"The diagnosis models disagree ({votes}), so the label is uncertain.")
+        if self.policy.tau_margin and margin < self.policy.tau_margin:
+            triggers.append("low_confidence")
+            why.append(f"Low confidence: the top two classes differ by only {margin:.2f} "
+                       f"(veto below {self.policy.tau_margin:.2f}).")
+        if lesion and lesion.get("suspicion_level") == "HIGH" and benign:
+            triggers.append("lesion_suspicion_vs_benign")
+            why.append(f"Lesion analysis finds HIGH visual suspicion (score {lesion.get('suspicion_score'):.2f}) "
+                       f"but the model predicts a benign class ({CLASS_NAMES[pred]}).")
+        if (context and context.get("risk_indicator") == "HIGH" and benign
+                and p_high >= self.policy.context_margin * thr):
+            triggers.append("context_risk_vs_benign")
+            why.append(f"Patient context indicates HIGH risk while the model predicts {CLASS_NAMES[pred]} "
+                       f"with P(malignant or pre-malignant) {p_high:.2f} close to the threshold {thr:.2f}.")
+        if quality.get("status") == "WARN" and p_high >= 0.5 * thr:
+            caution.append("degraded_image_borderline")
+            why.append(f"Image quality is WARN and P(malignant or pre-malignant) {p_high:.2f} is borderline.")
+        if lesion is not None and lesion.get("suspicion_level") == "UNKNOWN":
+            caution.append("unreliable_lesion_evidence")
+            why.append("Lesion analysis could not assess this image: "
+                       + ", ".join(lesion.get("reliability_flags") or ["no reason given"]) + ".")
+
+        if triggers:
+            level = "VETO"
+        elif caution:
+            level = "CAUTION"
+        else:
+            level = "OK"
+            why.append("No conflict between image quality, diagnosis, lesion evidence and context.")
+        return SafetyReport(image_id, level, level == "VETO", triggers + caution, why).validate()
