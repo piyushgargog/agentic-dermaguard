@@ -22,6 +22,8 @@ DEFAULT_THRESHOLDS = PROJECT_ROOT / "configs" / "quality_thresholds.json"
 # Detector constants (pixel-level definitions, not decision thresholds).
 GLARE_V_MIN = 0.94        # HSV value above which a pixel may be specular
 GLARE_S_MAX = 0.12        # ...and saturation below which it is near-white
+GLARE_KERNEL = 15         # white top-hat element: highlights are small, local bright spots
+GLARE_RESPONSE = 0.10     # top-hat response (0-1) above local background counted as glare
 DARK_L = 5.0              # L* below which a pixel is crushed
 BRIGHT_L = 95.0           # L* above which a pixel is clipped
 HAIR_KERNEL = 15          # black-hat structuring element size (px at 600x450)
@@ -72,10 +74,12 @@ def compute_metrics(rgb: np.ndarray) -> dict:
     pct_dark = 100.0 * float((L < DARK_L).mean())
     pct_bright = 100.0 * float((L > BRIGHT_L).mean())
 
-    # Glare: bright, desaturated pixels, opened to remove single-pixel speckle.
+    # Glare: bright, desaturated pixels that also stand out from their neighbourhood (white
+    # top-hat), so uniformly pale skin is not counted; opened to remove speckle.
     mx, mn = rgb.max(axis=2), rgb.min(axis=2)
     sat = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-6), 0)
-    glare_px = (mx > GLARE_V_MIN) & (sat < GLARE_S_MAX) & mask
+    tophat = gray - ndi.grey_opening(gray, size=(GLARE_KERNEL, GLARE_KERNEL))
+    glare_px = (mx > GLARE_V_MIN) & (sat < GLARE_S_MAX) & (tophat > GLARE_RESPONSE) & mask
     glare_px = ndi.binary_opening(glare_px, structure=np.ones((3, 3), bool))
     glare = 100.0 * glare_px.sum() / n_fov
 
