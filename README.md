@@ -76,3 +76,13 @@ kept as ERROR / RE-IMAGE rows - nothing is dropped.
 - Quality thresholds come from train-set percentiles and are frozen before the agent sees val.
 - Metrics are reported on the full val set and on the lesion-disjoint val subset (`lesion_id` not in train).
 - We do not claim Quality Agent accuracy, because no quality ground truth exists.
+
+## Third-party components, datasets and AI assistance
+
+Declared under the hackathon rules (T3, T6).
+
+- **Dataset:** HAM10000 (Tschandl P., Rosendahl C., Kittler H., *The HAM10000 dataset, a large collection of multi-source dermatoscopic images of common pigmented skin lesions*, Scientific Data 5, 180161, 2018; CC BY-NC 4.0), as released by the organizers in the participant pack: 7,762 training / 1,942 eval images (the problem statement listed 7,815 / 2,000; we report the counts we measured). Data is never committed to this repository.
+- **Pretrained models:** ImageNet-pretrained EfficientNet-B0 / ConvNeXt-T weights loaded through `timm` and fine-tuned during the event.
+- **Libraries:** PyTorch, torchvision, timm, NumPy, SciPy, pandas, Pillow, scikit-learn, matplotlib, requests, Streamlit.
+- **Compute:** Google Colab (T4 GPU) for training; team laptops for everything else.
+- **AI assistance:** team members used Claude Code (Anthropic) as an agentic coding assistant for writing, reviewing and debugging code. All code was reviewed, run and tested by the team, and every metric in this repository comes from our own runs on the organizer data.
