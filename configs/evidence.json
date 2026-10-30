@@ -1,0 +1,9 @@
+{
+  "reliability": {
+    "A2": 0.9214,
+    "A3": 0.5688,
+    "A4": 0.5622
+  },
+  "method": "r = 2*AUC - 1 of each source's score for high-risk vs benign, fit on eval",
+  "fit_on": "C:\\Users\\Mahak\\Desktop\\jai 2026 healthcare\\data\\splits\\val.csv"
+}
