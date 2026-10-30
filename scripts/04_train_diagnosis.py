@@ -74,6 +74,9 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "runs"))
     ap.add_argument("--smoke", action="store_true", help="1 epoch on 512 images, timing only")
     ap.add_argument("--no-val-monitor", action="store_true")
+    ap.add_argument("--train-on-eval", action="store_true",
+                    help="train on train+eval (9,704 images) for the hidden-set model; only if the "
+                         "organizers allow it. Disables val monitoring, since eval is then training data")
     args = ap.parse_args()
 
     cfg = json.loads(Path(args.config).read_text())
@@ -85,13 +88,19 @@ def main():
 
     train_df = load_split(args.train_csv, args.image_dirs)
     val_df = load_split(args.val_csv, args.image_dirs)
+    if args.train_on_eval:
+        import pandas as pd
+        train_df = pd.concat([train_df, val_df], ignore_index=True)
+        args.no_val_monitor = True
+        cfg["run_name"] += "_traineval"
     if args.smoke:
         train_df = train_df.sample(512, random_state=cfg["seed"])
         val_df = val_df.sample(256, random_state=cfg["seed"])
         cfg["epochs"], cfg["warmup_epochs"] = 1, 0
     else:
         # Organizer data pack: 7,762 training images (problem statement said 7,815).
-        assert len(train_df) == 7762, f"expected 7762 train images, got {len(train_df)}"
+        expected = 7762 + (1942 if args.train_on_eval else 0)
+        assert len(train_df) == expected, f"expected {expected} training images, got {len(train_df)}"
     print(f"train={len(train_df)} val={len(val_df)}")
 
     t = time.time()
@@ -125,6 +134,12 @@ def main():
 
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda)
     scaler = torch.amp.GradScaler("cuda", enabled=amp)
+    # Optional EMA of the weights (config "ema_decay", per optimizer step). When on, the shipped
+    # final-epoch checkpoint holds the EMA weights; nothing is selected on val either way.
+    ema = None
+    if cfg.get("ema_decay"):
+        from timm.utils import ModelEmaV2
+        ema = ModelEmaV2(model, decay=cfg["ema_decay"])
 
     run_dir = Path(args.out) / (cfg["run_name"] + ("_smoke" if args.smoke else ""))
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -141,6 +156,8 @@ def main():
         ck = torch.load(last, map_location=device, weights_only=False)
         model.load_state_dict(ck["state_dict"]); opt.load_state_dict(ck["opt"])
         sched.load_state_dict(ck["sched"]); scaler.load_state_dict(ck["scaler"])
+        if ema is not None and ck.get("ema") is not None:
+            ema.module.load_state_dict(ck["ema"])
         start_epoch, log = ck["epoch"] + 1, ck["log"]
         print(f"resumed from epoch {start_epoch}")
 
@@ -158,24 +175,30 @@ def main():
             scaler.step(opt)
             scaler.update()
             sched.step()
+            if ema is not None:
+                ema.update(model)
             loss_sum += loss.item() * len(y); n += len(y)
             if args.smoke and step % 2 == 0:
                 print(f"  step {step} loss {loss.item():.4f}")
         row = {"epoch": epoch + 1, "train_loss": loss_sum / n, "lr": sched.get_last_lr()[0],
                "epoch_s": time.time() - t0}
         if not args.no_val_monitor:
-            row.update(evaluate(model, val_dl, device, amp))  # monitoring only
+            row.update(evaluate(ema.module if ema is not None else model, val_dl, device, amp))  # monitoring only
         log.append(row)
         print(json.dumps({k: round(v, 4) if isinstance(v, float) else v for k, v in row.items()}), flush=True)
         torch.save({"state_dict": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(),
-                    "scaler": scaler.state_dict(), "epoch": epoch, "log": log}, last)
+                    "scaler": scaler.state_dict(), "epoch": epoch, "log": log,
+                    "ema": ema.module.state_dict() if ema is not None else None}, last)
 
     import pandas as pd
     pd.DataFrame(log).to_csv(run_dir / "train_log.csv", index=False)
     meta = {"model": cfg["model"], "img_size": cfg["img_size"], "classes": CLASSES,
-            "epochs": cfg["epochs"], "seed": cfg["seed"], "selection": "final_epoch"}
+            "epochs": cfg["epochs"], "seed": cfg["seed"],
+            "selection": "final_epoch_ema" if ema is not None else "final_epoch",
+            "trained_on": "train+eval" if args.train_on_eval else "train"}
     final = run_dir / "model.pt"
-    torch.save({"state_dict": model.state_dict(), "meta": meta}, final)
+    shipped = ema.module if ema is not None else model
+    torch.save({"state_dict": shipped.state_dict(), "meta": meta}, final)
     sha = sha256_file(final)
     (run_dir / "model.sha256").write_text(sha + "\n")
     print(f"saved {final} sha256={sha}")
