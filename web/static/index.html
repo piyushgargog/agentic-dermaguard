@@ -8,8 +8,8 @@
   <meta name="theme-color" content="#F6F7F9" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0F141A" media="(prefers-color-scheme: dark)" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%231B2430%22/><circle cx=%2216%22 cy=%2216%22 r=%227%22 fill=%22none%22 stroke=%22white%22 stroke-width=%223%22/></svg>" />
-  <link rel="stylesheet" href="/static/clinical.css?v=2.7.0" />
-  <script src="/static/theme.js?v=2.7.0"></script>
+  <link rel="stylesheet" href="/static/clinical.css?v=2.3.0" />
+  <script src="/static/theme.js?v=2.3.0"></script>
 </head>
 <body>
   <header class="bar">
@@ -87,8 +87,8 @@
       <section class="panel" aria-labelledby="summary-title">
         <div class="panel-head"><h2 class="panel-title" id="summary-title">Run summary</h2></div>
         <form class="panel-body" id="summary-form" novalidate>
-          <div class="field field-stack"><label for="sub-file">Submission</label><input id="sub-file" type="file" accept=".csv,text/csv" /></div>
-          <div class="field field-stack"><label for="lab-file">Labels</label><input id="lab-file" type="file" accept=".csv,text/csv" /></div>
+          <div class="field"><label for="sub-file">Submission</label><input id="sub-file" type="file" accept=".csv,text/csv" /></div>
+          <div class="field"><label for="lab-file">Labels</label><input id="lab-file" type="file" accept=".csv,text/csv" /></div>
           <p class="hint">submission.csv (image_id, prediction, decision). Labels (image_id, label) are optional; without them only the counts are shown.</p>
           <button type="submit" class="btn btn-quiet" id="summary-btn" disabled>Summarize run</button>
           <p class="error" id="summary-error" role="alert" hidden></p>
@@ -122,20 +122,6 @@
               <tr><td class="mono">R4</td><td>Otherwise</td><td><span class="tag tag-ok">AUTO_TRIAGE</span></td></tr>
             </tbody>
           </table>
-          <!-- Capacity planner: filled from GET /api/operating-curve; stays hidden without the curve file -->
-          <section class="planner" id="planner" aria-labelledby="planner-title" hidden>
-            <h2 class="planner-title" id="planner-title">Capacity planner</h2>
-            <p class="hint" id="planner-note"></p>
-            <div class="field planner-field">
-              <label for="cap-range">Referral capacity, % of cases</label>
-              <input id="cap-range" type="range" min="0" max="100" step="1" value="35" />
-              <output id="cap-out" for="cap-range"></output>
-            </div>
-            <p class="error" id="planner-warn" role="status" hidden></p>
-            <div class="stats" id="planner-stats"></div>
-            <svg class="planner-svg" id="planner-svg" viewBox="0 0 360 200" role="img" aria-labelledby="planner-svg-title"><title id="planner-svg-title">Risk-coverage curve</title></svg>
-            <p class="hint" id="planner-legend">Filled dot: chosen capacity. Ring: deployed policy. Dashed line: declared AUTO_TRIAGE accuracy target.</p>
-          </section>
         </div>
       </section>
 
@@ -161,14 +147,7 @@
 
         <section class="panel">
           <div class="figures">
-            <figure>
-              <div class="figwrap">
-                <img id="r-img" alt="Submitted dermoscopy image" />
-                <svg id="r-outline" class="outline" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true"><polyline id="r-outline-line" points="" /></svg>
-              </div>
-              <figcaption id="r-img-cap"></figcaption>
-              <label class="outline-toggle"><input type="checkbox" id="outline-toggle" checked /> Show A3 outline</label>
-            </figure>
+            <figure><img id="r-img" alt="Submitted dermoscopy image" /><figcaption id="r-img-cap"></figcaption></figure>
             <figure><img id="r-cam" class="square" alt="Grad-CAM heatmap of the regions that drove the prediction" /><figcaption id="r-cam-cap"></figcaption></figure>
           </div>
         </section>
@@ -207,6 +186,6 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script src="/static/app.js?v=2.7.0"></script>
+  <script src="/static/app.js?v=2.3.0"></script>
 </body>
 </html>
