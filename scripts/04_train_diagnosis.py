@@ -74,6 +74,8 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "runs"))
     ap.add_argument("--smoke", action="store_true", help="1 epoch on 512 images, timing only")
     ap.add_argument("--no-val-monitor", action="store_true")
+    ap.add_argument("--init-from", default=None,
+                    help="start from a shipped model.pt (fine-tuning); the recipe in --config still applies")
     ap.add_argument("--train-on-eval", action="store_true",
                     help="train on train+eval (9,704 images) for the hidden-set model; only if the "
                          "organizers allow it. Disables val monitoring, since eval is then training data")
@@ -120,6 +122,11 @@ def main():
         batch_size=cfg["batch_size"] * 2, shuffle=False, **dl_kw)
 
     model = build_model(cfg["model"], cfg["pretrained"], cfg["drop_path"]).to(device)
+    init_sha = None
+    if args.init_from:  # fine-tune a shipped checkpoint; EMA (below) starts from these weights
+        model.load_state_dict(torch.load(args.init_from, map_location=device, weights_only=False)["state_dict"])
+        init_sha = sha256_file(args.init_from)
+        print(f"initialized from {args.init_from} sha256={init_sha}")
     weights = class_weights(train_df["y"].to_numpy(), cfg["class_weight_power"])
     print("class weights:", dict(zip(CLASSES, weights.round(decimals=3).tolist())))
     crit = torch.nn.CrossEntropyLoss(weight=weights.to(device), label_smoothing=cfg["label_smoothing"])
@@ -195,7 +202,7 @@ def main():
     meta = {"model": cfg["model"], "img_size": cfg["img_size"], "classes": CLASSES,
             "epochs": cfg["epochs"], "seed": cfg["seed"],
             "selection": "final_epoch_ema" if ema is not None else "final_epoch",
-            "trained_on": "train+eval" if args.train_on_eval else "train"}
+            "trained_on": "train+eval" if args.train_on_eval else "train", "init_from_sha256": init_sha}
     final = run_dir / "model.pt"
     shipped = ema.module if ema is not None else model
     torch.save({"state_dict": shipped.state_dict(), "meta": meta}, final)
