@@ -166,7 +166,8 @@ Per-class recall: akiec 0.8730, bcc 0.8614, bkl 0.7642, df 0.7826, mel 0.7617, n
 | **B0 + ConvNeXt-T + B3 + TTA + bias (submitted)** | **0.8852** | **0.8477** | **0.8471** |
 
 Tried and not adopted: logistic-regression stacking, 8-view rotation TTA, one-parameter logit
-adjustment (no gain).
+adjustment (no gain), and two more ensemble members, EfficientNet-B4 (3 + B4: 0.8769 / 0.8180) and ConvNeXt-S
+(3 + ConvNeXt-S: 0.8852 / 0.8354), both below the shipped 0.8852 / 0.8471 out-of-fold.
 Metadata fusion into the 7-class prediction (train-fit multinomial prior over age band, sex and
 site, weight and class bias chosen out-of-fold): nested OOF accuracy 0.8831 / macro F1 0.8446 versus
 0.8852 / 0.8471 without it, so metadata is used only by A4 for triage, not for the prediction.
@@ -230,7 +231,7 @@ hidden runner, the audit chain and the web app.
 
 - **Event day (unlabelled):** `docs/HIDDEN_RUNBOOK.md`.
   `python scripts/12_run_hidden.py --images <dir> --metadata <csv> --system --run runs/effb0_s42 runs/convnext_t_s42 runs/effb3_s42 --expected-count 200`
-  writes `submission.csv` (`image_id,prediction,decision`), `case_records.jsonl`, `audit_chain.jsonl`
+  writes `health_submission.csv` (`image_id,predicted_label,decision`, the organizers' format), `case_records.jsonl`, `audit_chain.jsonl`
   and `manifest.json` (checkpoint and config hashes, submission sha256, audit Merkle root), and
   validates the CSV. `scripts/20_verify_audit.py` re-verifies the chain before upload.
 - **Clinician dashboard:** `uvicorn web.server:app`. Endpoints: `POST /api/analyze` (one case through all six

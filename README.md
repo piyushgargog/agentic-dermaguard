@@ -100,7 +100,7 @@ python scripts/12_run_hidden.py --images data/hidden --metadata <metadata.csv> -
 python scripts/20_verify_audit.py --chain outputs/hidden/audit_chain.jsonl `
   --records outputs/hidden/case_records.jsonl --images data/hidden
 ```
-Outputs in `outputs/hidden/`: `submission.csv` (`image_id,prediction,decision`), `case_records.jsonl`
+Outputs in `outputs/hidden/`: `health_submission.csv` (`image_id,predicted_label,decision`, decisions `AUTO-TRIAGE` / `REFER` / `RE-IMAGE`, the organizers' upload format), `case_records.jsonl`
 (all six agents per image), `audit_chain.jsonl`, and `manifest.json` (checkpoint and config hashes,
 submission sha256, audit Merkle root). The metadata CSV is normalised first (column aliases, M/F,
 ISIC site names, Excel BOM) and a coverage report is printed. Nothing is fitted on hidden images.
