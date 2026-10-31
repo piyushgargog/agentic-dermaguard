@@ -140,6 +140,7 @@ function renderWorklist() {
   $("counts").textContent = cases.length
     ? `${plural(cases.length, "case", "cases")} · ${n("AUTO TRIAGE")} auto · ${n("REFER")} refer · ${n("RE-IMAGE")} re\u2011image` : "0 cases";
   $("cases-empty").hidden = cases.length > 0;
+  syncWorklistActions();
 }
 
 function openCase(id) {
@@ -347,6 +348,178 @@ function drawOutline() {
 }
 $("outline-toggle").addEventListener("change", drawOutline);
 $("r-img").addEventListener("load", drawOutline);
+
+// ---------- batch intake (issue #83) ----------
+// Many images, one at a time through the same /api/analyze as a single
+// case. The case_id is the file stem; age/sex/site come from the optional
+// metadata CSV row with that image_id. Results land in the same worklist.
+let batchRunning = false;
+let batchCancel = false;
+
+function parseCsv(text) {
+  // Small CSV reader (quotes, escaped quotes, CRLF) for the metadata file.
+  const rows = [];
+  let row = [], field = "", quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; }
+        else quoted = false;
+      } else field += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") { row.push(field); field = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(field); field = "";
+      if (row.length > 1 || row[0] !== "") rows.push(row);
+      row = [];
+    } else field += ch;
+  }
+  row.push(field);
+  if (row.length > 1 || row[0] !== "") rows.push(row);
+  return rows;
+}
+
+function metadataById(text) {
+  const rows = parseCsv(text);
+  const head = (rows[0] || []).map((h) => h.trim().toLowerCase());
+  const col = (name, aliases) => {
+    const idx = head.findIndex((h) => aliases.includes(h));
+    return idx === -1 ? null : idx;
+  };
+  const idC = col("image_id", ["image_id", "image", "id"]);
+  const ageC = col("age", ["age", "age_approx", "patient_age"]);
+  const sexC = col("sex", ["sex", "gender"]);
+  const siteC = col("localization", ["localization", "site", "location", "anatom_site_general", "anatom_site", "body_site"]);
+  const map = new Map();
+  if (idC === null) return map;
+  for (const r of rows.slice(1)) {
+    const id = (r[idC] || "").trim();
+    if (id) map.set(id, {
+      age: ageC === null ? "" : (r[ageC] || "").trim(),
+      sex: sexC === null ? "" : (r[sexC] || "").trim(),
+      localization: siteC === null ? "" : (r[siteC] || "").trim(),
+    });
+  }
+  return map;
+}
+
+function syncBatchBtn() { $("batch-btn").disabled = batchRunning || !$("batch-files").files.length; }
+$("batch-files").addEventListener("change", syncBatchBtn);
+
+$("batch-cancel").addEventListener("click", () => { batchCancel = true; });
+
+$("batch-btn").addEventListener("click", async () => {
+  if (batchRunning) return;
+  const picked = [...$("batch-files").files];
+  if (!picked.length) return;
+  let meta = new Map();
+  const metaFile = $("batch-meta").files[0];
+  if (metaFile) {
+    try { meta = metadataById(await metaFile.text()); }
+    catch { meta = new Map(); }
+  }
+  // One entry per file stem: later duplicates of the same case are skipped
+  // loudly, never silently overwritten.
+  const seen = new Set();
+  const queue = [];
+  const skipped = [];
+  for (const f of picked) {
+    const stem = f.name.replace(/\.[^.]+$/, "");
+    if (seen.has(stem)) { skipped.push(`${f.name} (duplicate case ${stem})`); continue; }
+    seen.add(stem);
+    if (!ACCEPTED.includes(f.type)) { skipped.push(`${f.name} (unsupported type)`); continue; }
+    if (f.size > MAX_UPLOAD_BYTES) { skipped.push(`${f.name} (larger than 15 MB)`); continue; }
+    if (f.size === 0) { skipped.push(`${f.name} (empty file)`); continue; }
+    queue.push({ f, stem });
+  }
+  batchRunning = true;
+  batchCancel = false;
+  syncBatchBtn();
+  $("batch-cancel").disabled = false;
+  $("batch-error").hidden = true;
+  const progress = $("batch-progress");
+  progress.hidden = false;
+  const t0 = performance.now();
+  let done = 0, failed = 0;
+  for (const { f, stem } of queue) {
+    if (batchCancel) break;
+    const m = meta.get(stem) || { age: "", sex: "", localization: "" };
+    const body = new FormData();
+    body.append("file", f);
+    body.append("case_id", stem);
+    body.append("age", m.age);
+    body.append("sex", m.sex);
+    body.append("localization", m.localization);
+    try {
+      const res = await fetch("/api/analyze", { method: "POST", body });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      cases.push({ id: crypto.randomUUID(), ts: Date.now(), url: URL.createObjectURL(f), result: data,
+        intake: { age: m.age, sex: m.sex, site: m.localization } });
+      renderWorklist();
+      refreshAudit();
+    } catch {
+      failed++;
+      skipped.push(`${f.name} (analysis failed)`);
+    }
+    done++;
+    const secs = (performance.now() - t0) / 1000;
+    const per = secs / done;
+    const eta = Math.max(0, Math.round(per * (queue.length - done) / 60));
+    progress.textContent = `${done} / ${queue.length} · ${per.toFixed(1)} s/image · ETA ${eta} min`;
+  }
+  const parts = [`Batch finished: ${done - failed} of ${queue.length} analysed.`];
+  if (batchCancel) parts.push("Cancelled — remaining images were not run.");
+  if (skipped.length) parts.push(`Skipped: ${skipped.join("; ")}`);
+  progress.textContent = parts.join(" ");
+  if (skipped.length) {
+    $("batch-error").textContent = skipped.join("; ");
+    $("batch-error").hidden = false;
+  }
+  batchRunning = false;
+  $("batch-cancel").disabled = true;
+  syncBatchBtn();
+  syncWorklistActions();
+});
+
+// ---------- worklist export + summary (issue #83) ----------
+function worklistCsv() {
+  const rows = ["image_id,prediction,decision"];
+  for (const c of cases) {
+    const r = c.result.csv_row;
+    if (r) rows.push(`${r.image_id},${r.prediction},${r.decision}`);
+  }
+  return rows.join("\n") + "\n";
+}
+
+function syncWorklistActions() {
+  const has = cases.some((c) => c.result.csv_row);
+  $("export-csv-btn").disabled = !has;
+  $("worklist-summary-btn").disabled = !has;
+}
+
+$("export-csv-btn").addEventListener("click", () => {
+  const a = el("a", { href: URL.createObjectURL(new Blob([worklistCsv()], { type: "text/csv" })),
+    download: "submission.csv" });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+
+$("worklist-summary-btn").addEventListener("click", async () => {
+  const body = new FormData();
+  body.append("submission", new Blob([worklistCsv()], { type: "text/csv" }), "submission.csv");
+  try {
+    const res = await fetch("/api/run-summary", { method: "POST", body });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `The server could not summarize this worklist (HTTP ${res.status}).`);
+    renderSummary(data, "worklist submission.csv", null);
+  } catch (err) {
+    showToast(err instanceof TypeError ? "Could not reach the server." : err.message);
+  }
+});
+
 $("export-btn").addEventListener("click", () => {
   const c = cases.find((x) => x.id === current);
   if (!c) return;
