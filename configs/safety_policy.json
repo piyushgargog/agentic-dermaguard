@@ -9,5 +9,5 @@
     "tau_conflict": 0.0
   },
   "target_auto_accuracy": 0.97,
-  "fit_on": "C:\\Users\\Mahak\\Desktop\\jai 2026 healthcare\\data\\splits\\val.csv"
+  "fit_on": "C:/Users/Mahak/Desktop/jai 2026 healthcare/data/splits/val.csv"
 }
