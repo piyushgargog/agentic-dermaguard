@@ -1,6 +1,6 @@
 {
-  "qhat": 0.8114305190311935,
+  "qhat": 0.809245787249995,
   "alpha": 0.05,
-  "fit_on": "C:\\Users\\Mahak\\Desktop\\jai 2026 healthcare\\data\\splits\\val.csv",
-  "probs": "runs/ens3/val_probs_tta_biascorr.csv"
+  "fit_on": "C:/Users/Mahak/Desktop/jai 2026 healthcare/data/splits/val.csv",
+  "probs": "C:/Users/Mahak/AppData/Local/Temp/claude/C--Users-Mahak-Desktop-jai-2026-healthcare/295dd7bd-73b4-437e-8a2f-fbbc6a022694/scratchpad/wt_ens/runs/ens3ft/val_probs_tta_biascorr.csv"
 }

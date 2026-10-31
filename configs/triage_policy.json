@@ -1,12 +1,12 @@
 {
   "policy": {
-    "tau_risk": 0.142,
-    "temperature": 0.6157222814810027,
+    "tau_risk": 0.123,
+    "temperature": 0.6190439942319336,
     "tau_margin": 0.0,
     "warn_risk_scale": 0.5,
     "target_sensitivity": 0.95
   },
-  "fit_on": "data/splits/val.csv",
-  "probs": "runs/ens3/val_probs_tta_biascorr.csv",
+  "fit_on": "C:/Users/Mahak/Desktop/jai 2026 healthcare/data/splits/val.csv",
+  "probs": "runs/ens3ft/val_probs_tta_biascorr.csv",
   "tta": true
 }

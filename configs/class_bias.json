@@ -1,54 +1,54 @@
 {
   "bias": {
     "akiec": 1.1,
-    "bcc": -0.3,
-    "bkl": -0.5,
+    "bcc": -0.2,
+    "bkl": -0.4,
     "df": 0.0,
-    "mel": -0.1,
+    "mel": 0.0,
     "nv": 0.0,
     "vasc": -3.0
   },
   "tta": true,
   "objective": "macro_f1",
   "fit_on": "C:\\Users\\Mahak\\Desktop\\jai 2026 healthcare\\data\\splits\\val.csv",
-  "probs": "runs/ens3/val_probs.csv",
+  "probs": "C:/Users/Mahak/AppData/Local/Temp/claude/C--Users-Mahak-Desktop-jai-2026-healthcare/295dd7bd-73b4-437e-8a2f-fbbc6a022694/scratchpad/ftens/b0_ftct_b3/val_probs.csv",
   "folds": [
     {
       "fold": 0,
       "bias": {
-        "akiec": 1.1,
+        "akiec": 1.0,
         "bcc": -0.3,
-        "bkl": -0.2,
+        "bkl": -0.4,
         "df": 0.0,
         "mel": -0.1,
         "nv": 0.0,
         "vasc": -3.0
       },
-      "fit_macro_f1": 0.8619
+      "fit_macro_f1": 0.8639
     },
     {
       "fold": 1,
       "bias": {
-        "akiec": 0.8,
-        "bcc": -0.3,
+        "akiec": 0.9,
+        "bcc": -0.2,
         "bkl": -0.5,
         "df": 0.0,
         "mel": 0.0,
         "nv": 0.0,
         "vasc": -3.0
       },
-      "fit_macro_f1": 0.8521
+      "fit_macro_f1": 0.852
     }
   ],
   "oof_before": {
-    "accuracy": 0.8774459320288363,
-    "balanced_accuracy": 0.8063395148569247,
-    "macro_f1": 0.8140983050241514
+    "accuracy": 0.878475798146241,
+    "balanced_accuracy": 0.807123090612242,
+    "macro_f1": 0.815141701992761
   },
   "oof_after": {
-    "accuracy": 0.8851699279093718,
-    "balanced_accuracy": 0.847658605149719,
-    "macro_f1": 0.8470624178030995
+    "accuracy": 0.888259526261586,
+    "balanced_accuracy": 0.8503559138505564,
+    "macro_f1": 0.8512842213144388
   },
   "note": "Fit on the organizers' dev set (eval). Reported numbers are out-of-fold (lesion-grouped 2-fold)."
 }

@@ -33,12 +33,14 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "outputs/robustness/val_stability.csv"))
     ap.add_argument("--threads", type=int, default=12)
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--device", default="cpu", help="cpu (the serving device) or cuda to speed the probe up; "
+                                                    "float results can differ slightly between the two")
     args = ap.parse_args()
 
     torch.set_num_threads(args.threads)
     # The bias file was fit on the TTA stream; the probe deliberately runs single views, so the
     # bias is applied as a fixed class-prior shift (the same vector) on that stream.
-    ens = EnsembleDiagnosisAgent(args.runs, class_bias_path=None, tta=True, device="cpu")
+    ens = EnsembleDiagnosisAgent(args.runs, class_bias_path=None, tta=True, device=args.device)
     import json
     import numpy as np
     from dermaguard.labels import CLASSES
