@@ -240,17 +240,17 @@ def load_metadata(path, image_index: dict) -> dict:
             nr["localization"] = _norm_site(nr["localization"])
         norm_rows.append(nr)
     rows = norm_rows
-  # Ids are normalized to file stems BEFORE the duplicate check and the
-  # both-ways verification (issue #98): a pack whose metadata says
-  # "ISIC_001.jpg" (or "images/ISIC_001.JPG") means the file ISIC_001.jpg,
-  # and two rows that normalize to the same id are duplicates.
-  n_normalized = 0
-for r in rows:
-  normalized = normalize_image_id(r["image_id"])
-  if normalized != str(r["image_id"]).strip():
-    n_normalized +=  1
-          r["image_id"] = normalized
-      print(f"metadata ids normalized: {n_normalized} of {len(rows)}")
+    # Ids are normalized to file stems BEFORE the duplicate check and the
+    # both-ways verification (issue #98): a pack whose metadata says
+    # "ISIC_001.jpg" (or "images/ISIC_001.JPG") means the file ISIC_001.jpg,
+    # and two rows that normalize to the same id are duplicates.
+    n_normalized = 0
+    for r in rows:
+        normalized = normalize_image_id(r["image_id"])
+        if normalized != str(r["image_id"]).strip():
+            n_normalized += 1
+        r["image_id"] = normalized
+    print(f"metadata ids normalized: {n_normalized} of {len(rows)}")
     meta_ids = [r["image_id"] for r in rows]
     if len(meta_ids) != len(set(meta_ids)):
         raise SystemExit(f"metadata CSV {path} contains duplicate image_id values")
