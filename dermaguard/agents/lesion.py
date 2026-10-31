@@ -38,16 +38,44 @@ Feature table (every feature the report carries):
 |                    | in pixels at the 600x450 work size                 |          | pixels only: no  |
 | diameter_mm        | always None — the images carry no scale reference, | None     | millimetres      |
 |                    | so a millimetre diameter would be invented         |          | cannot be stated |
+| blue_white_veil    | fraction of lesion pixels whose nearest of the 6   | 0..1     | blue-white veil: |
+|                    | reference colours is blue-gray (the same nearest-  |          | a blue-grey haze |
+|                    | colour assignment as n_colors)                     |          | over the lesion  |
+|                    |                                                    |          | is a melanoma cue|
+| pigment_network    | entropy (normalised to 0..1) of the gradient-      | 0..1     | pigment network: |
+|                    | orientation histogram of L* inside the lesion,     |          | a regular mesh   |
+|                    | over STRONG gradients only (Sobel magnitude >= 25  |          | concentrates     |
+|                    | L* units; 9 bins over [0, pi), magnitude-weighted, |          | orientations, an |
+|                    | border ring excluded); 0 when the lesion has no    |          | atypical/broken  |
+|                    | strong internal texture. A regular mesh            |          | one spreads them |
+|                    | concentrates orientations; an atypical one spreads |          |                  |
+|                    | them                                                 |          |                  |
+| globule_count      | connected dark blobs strictly inside the lesion:   | >= 0     | dots/globules:   |
+|                    | components of the in-lesion Otsu dark side of L*   | (count)  | small round dark |
+|                    | with 3 <= area <= 2% of the lesion area, not       |          | structures in    |
+|                    | touching the lesion boundary                       |          | the lesion       |
 | contour            | outer boundary of the chosen mask (boundary        | list of  | explainability   |
 |                    | tracing), evenly subsampled to at most 64 points,  | [x, y]   | (#75): the web   |
 |                    | as [x, y] pairs normalized to [0, 1] of the image; | or None  | report draws it  |
 |                    | None when there is no usable mask                  |          | over the image   |
 
-Segmentation: blurred L* -> Otsu inside the FOV -> lesion is the darker side
-(if that side's area is implausible, the brighter side is tried and the more
-plausible one kept) -> largest component that does not mostly touch the
-border -> fill holes. Segmentation is declared failed when the lesion covers
-< 1% or > 80% of the FOV.
+Segmentation (v2, issue #110): the primary candidate is the v1 one — blurred
+L* -> Otsu inside the FOV -> darker side -> morphological closing -> largest
+component that does not mostly touch the border -> fill holes. When the
+primary is unusable (area outside the plausibility band, or the chosen mask
+mostly runs off the rim, so it would be withheld anyway), the same
+construction is tried on the other Lab channels and sides — L* bright side,
+a* (red-green) both sides, b* (blue-yellow) both sides — and the largest
+clean candidate (in-band area, not rim-touching, and — when the primary is
+in band — at least a quarter of the primary's area, so a fragment of a rim
+lesion is never accepted as the whole lesion) wins; ties keep the channel
+order L*, a*, b*. An alternate carrying the background signature (many
+times the primary's size while containing almost all of it — the skin,
+clean only because a frame or vignette shields it from the rim) is
+always rejected. If no candidate is clean,
+the v1 fallback applies (the brighter L* side when it is more plausible
+than the darker). Segmentation is declared failed when the chosen lesion
+covers < 1% or > 80% of the FOV.
 
 Reliability (contract): if any reliability flag is present the score is
 suppressed — suspicion_score None, level UNKNOWN — because a number computed
@@ -112,8 +140,12 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_MODEL = ROOT / "configs" / "lesion_model.json"
 
 # Feature order used by the fitted logistic model (scripts/15 writes the same).
+# The v2 dermoscopy cues (#110) are appended, so indices of the v1 features
+# are unchanged; a model fitted before v2 simply does not read them (the
+# agent's _score iterates the MODEL's feature list, not this tuple).
 FEATURES = ("asymmetry", "border_irregularity", "radial_roughness",
-            "color_variation", "n_colors", "area_frac", "eccentricity")
+            "color_variation", "n_colors", "area_frac", "eccentricity",
+            "blue_white_veil", "pigment_network", "globule_count")
 
 MIN_AREA_FRAC, MAX_AREA_FRAC = 0.01, 0.80     # segmentation plausibility band
 BORDER_TOUCH_FRAC = 0.02                      # >2% of lesion edge on the FOV rim
@@ -127,52 +159,104 @@ DERM_COLORS = {
 }
 
 
+def _select_component(raw: np.ndarray, fov: np.ndarray) -> tuple[np.ndarray, float, float]:
+    """Largest component of one thresholded channel side, after morphological
+    closing (#110: closing bridges hair-thin gaps in the lesion before the
+    components are counted). Returns (mask, area_frac, border_touch_frac):
+    the largest component that is not mostly on the FOV rim. A larger
+    rim-dominated component rejected along the way propagates its border
+    contact, so a chosen fragment is never scored as a whole lesion."""
+    # border_value=1: with 0, closing would eat the outermost pixel ring of
+    # a border-touching component (dilation cannot restore what lies outside
+    # the image), and the rim test below would no longer see its border
+    # contact — a rim lesion would look interior. 1 keeps border contact.
+    mask = ndi.binary_closing(raw & fov, structure=np.ones((3, 3)),
+                              border_value=1) & fov
+    fov_area = max(float(fov.sum()), 1.0)
+    labels, n = ndi.label(mask)
+    if n == 0:
+        return mask, 0.0, 0.0
+    sizes = ndi.sum_labels(mask, labels, index=range(1, n + 1))
+    order = np.argsort(-sizes)
+    rim = _rim_mask(fov)
+    rejected_touch = 0.0
+    for idx in order:
+        comp = labels == idx + 1
+        perim = comp & ~ndi.binary_erosion(comp)
+        touches = float((perim & rim).sum()) / max(float(perim.sum()), 1.0)
+        if touches < 0.5:                      # not mostly border: take it
+            chosen = ndi.binary_fill_holes(comp) & fov
+            return chosen, float(chosen.sum()) / fov_area, max(touches, rejected_touch)
+        rejected_touch = max(rejected_touch, touches)
+    largest = labels == order[0] + 1           # everything touches: largest
+    perim = largest & ~ndi.binary_erosion(largest)
+    touches = float((perim & rim).sum()) / max(float(perim.sum()), 1.0)
+    chosen = ndi.binary_fill_holes(largest) & fov
+    return chosen, float(chosen.sum()) / fov_area, touches
+
+
 def segment_lesion(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, dict]:
     """Return (lesion mask, FOV mask, info) at the work size.
 
-    info carries the area fraction and whether the chosen component mostly
-    touches the border (its rim pixels are the majority of its perimeter).
+    info carries the area fraction and the border-touch fraction of the
+    chosen component (the share of its perimeter lying on the FOV rim).
+
+    v2 (#110): candidates are built from all three Lab channels, both Otsu
+    sides each, in the order L*-dark (the v1 segmentation), L*-bright, a*,
+    b*. The primary is returned whenever it is scoreable; the alternates are
+    consulted only when the primary would be withheld anyway (area outside
+    the plausibility band, or border-touch above the scoring threshold), and
+    an alternate is accepted only when it is clean — in-band area, not
+    rim-touching — at least a quarter of the primary's area when the
+    primary is in band, and not carrying the background signature (many
+    times the primary's size while containing almost all of it), so
+    neither a fragment of a rim-running lesion nor the background skin is
+    ever promoted to "the lesion". With no clean alternate, the v1
+    fallback decides between the two L* sides by plausibility, exactly as
+    before.
     """
     fov = fov_mask(rgb)
     lab = rgb2lab(rgb)
-    lightness = ndi.gaussian_filter(lab[..., 0], sigma=2.0)
-    inside = lightness[fov]
-    thr = otsu_threshold(inside) if inside.size else 0.0
-
-    def candidate(mask: np.ndarray) -> tuple[np.ndarray, float]:
-        mask = mask & fov
-        labels, n = ndi.label(mask)
-        if n == 0:
-            return mask, 0.0
-        sizes = ndi.sum_labels(mask, labels, index=range(1, n + 1))
-        order = np.argsort(-sizes)
-        rim = _rim_mask(fov)
-        rejected_touch = 0.0
-        for idx in order:
-            comp = labels == idx + 1
-            perim = comp & ~ndi.binary_erosion(comp)
-            touches = float((perim & rim).sum()) / max(float(perim.sum()), 1.0)
-            if touches < 0.5:                      # not mostly border: take it
-                # A larger rim-dominated component was rejected above: it was
-                # very likely the lesion running off-frame, so propagate its
-                # border contact — the chosen fragment must not be scored as
-                # if it were the whole lesion.
-                return ndi.binary_fill_holes(comp) & fov, max(touches, rejected_touch)
-            rejected_touch = max(rejected_touch, touches)
-        largest = labels == order[0] + 1           # everything touches: largest
-        perim = largest & ~ndi.binary_erosion(largest)
-        touches = float((perim & rim).sum()) / max(float(perim.sum()), 1.0)
-        return ndi.binary_fill_holes(largest) & fov, touches
-
-    dark, t_dark = candidate(lightness <= thr)
-    frac = float(dark.sum()) / max(float(fov.sum()), 1.0)
-    info = {"area_frac": frac, "border_touch_frac": t_dark}
-    if not (MIN_AREA_FRAC <= frac <= MAX_AREA_FRAC):
-        bright, t_bright = candidate(lightness > thr)
-        frac_b = float(bright.sum()) / max(float(fov.sum()), 1.0)
-        if _plausibility(frac_b) < _plausibility(frac):
-            return bright, fov, {"area_frac": frac_b, "border_touch_frac": t_bright}
-    return dark, fov, info
+    candidates = []
+    for channel in range(3):                   # L*, a*, b*
+        blurred = ndi.gaussian_filter(lab[..., channel], sigma=2.0)
+        inside = blurred[fov]
+        thr = otsu_threshold(inside) if inside.size else 0.0
+        for dark_side in (True, False):
+            raw = blurred <= thr if dark_side else blurred > thr
+            candidates.append(_select_component(raw, fov))
+    primary = candidates[0]                    # L*, darker side (v1)
+    frac = primary[1]
+    if MIN_AREA_FRAC <= frac <= MAX_AREA_FRAC and primary[2] <= BORDER_TOUCH_FRAC:
+        chosen = primary                       # scoreable as-is: unchanged
+    else:
+        # An alternate must be clean, and must not carry the background
+        # signature: a candidate many times the primary's size that also
+        # contains almost all of it is the background skin — "clean" only
+        # because a dark frame or vignette shields it from the rim — and
+        # the background must never be scored as the lesion.
+        primary_in_band = MIN_AREA_FRAC <= frac <= MAX_AREA_FRAC
+        clean = []
+        for c in candidates[1:]:
+            # The quarter-area guard applies only when the primary is in
+            # band (a fragment must not replace a mostly-visible lesion);
+            # an out-of-band primary saw no lesion at all, so any clean
+            # alternate is a genuine rescue candidate.
+            if not (MIN_AREA_FRAC <= c[1] <= MAX_AREA_FRAC
+                    and c[2] <= BORDER_TOUCH_FRAC
+                    and (not primary_in_band or c[1] >= 0.25 * frac)):
+                continue
+            covers = float((c[0] & primary[0]).sum()) / max(float(primary[0].sum()), 1.0)
+            if c[1] >= 4 * frac and covers >= 0.9:
+                continue                       # background, not a lesion
+            clean.append(c)
+        if clean:
+            chosen = max(clean, key=lambda c: c[1])   # largest; ties keep order
+        else:
+            bright = candidates[1]             # v1 fallback between L* sides
+            chosen = bright if _plausibility(bright[1]) < _plausibility(frac) else primary
+    mask, frac, touches = chosen
+    return mask, fov, {"area_frac": frac, "border_touch_frac": touches}
 
 
 def _plausibility(frac: float) -> float:
@@ -229,6 +313,45 @@ def mask_features(rgb: np.ndarray, mask: np.ndarray, fov: np.ndarray) -> dict:
     colors = [name for i, name in enumerate(DERM_COLORS)
               if float((nearest == i).mean()) >= COLOR_MIN_FRAC]
 
+    # --- v2 dermoscopy cues (#110), all computed inside the mask -----------
+    # Blue-white veil: the blue-gray share of the same nearest-reference
+    # assignment that produces n_colors / colors_present above.
+    veil = float((nearest == list(DERM_COLORS).index("blue_gray")).mean()) if area else 0.0
+    # Pigment network: gradient-orientation histogram entropy of L* over the
+    # lesion interior (the mask eroded by 3 px, so the border and its JPEG
+    # ramp are excluded), counting only strong gradients — without the
+    # gate, a perfectly smooth lesion would score ~1 from JPEG-noise
+    # orientations alone. A regular mesh concentrates orientations (low
+    # entropy); an atypical, broken network spreads them; no strong
+    # texture at all reads 0.
+    interior = ndi.binary_erosion(mask, iterations=3)
+    if not interior.any():
+        interior = mask
+    gx = ndi.sobel(lab[..., 0], axis=1)
+    gy = ndi.sobel(lab[..., 0], axis=0)
+    mag = np.hypot(gx, gy)[interior]
+    ang = (np.arctan2(gy, gx) % np.pi)[interior]
+    strong = mag >= 25.0
+    if int(strong.sum()) >= 10:
+        hist, _ = np.histogram(ang[strong], bins=9, range=(0.0, np.pi),
+                               weights=mag[strong])
+        p = hist / hist.sum()
+        p = p[p > 0]
+        network = float(-(p * np.log(p)).sum() / math.log(9))
+    else:
+        network = 0.0
+    # Dots/globules: dark blobs strictly inside the lesion — components of
+    # the in-lesion Otsu dark side of L*, away from the boundary ring, with
+    # an area between 3 px and 2% of the lesion.
+    lightness_in = lab[..., 0][mask]
+    thr_in = otsu_threshold(lightness_in) if lightness_in.size else 0.0
+    dark_in = mask & (lab[..., 0] <= thr_in) & ~boundary
+    blob_labels, n_blobs = ndi.label(dark_in)
+    globules = 0
+    if n_blobs:
+        blob_sizes = ndi.sum_labels(dark_in, blob_labels, index=range(1, n_blobs + 1))
+        globules = int(((blob_sizes >= 3) & (blob_sizes <= 0.02 * area)).sum())
+
     cov = np.array([[mu20, mu11], [mu11, mu02]])
     eig = np.clip(np.linalg.eigvalsh(cov), 0, None)
     ecc = float(math.sqrt(1 - eig[0] / eig[1])) if eig[1] > 0 else 0.0
@@ -247,6 +370,9 @@ def mask_features(rgb: np.ndarray, mask: np.ndarray, fov: np.ndarray) -> dict:
         "color_std_b": round(float(stds[2]), 4),
         "n_colors": len(colors),
         "colors_present": colors,
+        "blue_white_veil": round(veil, 4),
+        "pigment_network": round(network, 4),
+        "globule_count": globules,
         "area_frac": round(area / max(float(fov.sum()), 1.0), 4),
         "eccentricity": round(ecc, 4),
         "diameter_px": round(max(math.sqrt(4 * area / math.pi), span), 1),
@@ -384,7 +510,8 @@ class LesionAnalysisAgent:
                            "on ABCD features, fitted on the train split only.")
             for name, label in (("asymmetry", "Asymmetry"),
                                 ("border_irregularity", "Border irregularity"),
-                                ("color_variation", "Colour variation")):
+                                ("color_variation", "Colour variation"),
+                                ("blue_white_veil", "Blue-white veil")):
                 note = self._percentile_note(name, feats[name])
                 if note:
                     reasons.append(f"{label} {feats[name]} — {note}.")
