@@ -1,7 +1,7 @@
 {
   "reliability": {
     "A2": 0.9229,
-    "A3": 0.5623,
+    "A3": 0.6131,
     "A4": 0.5622
   },
   "method": "r = 2*AUC - 1 of each source's score for high-risk vs benign, fit on eval",
