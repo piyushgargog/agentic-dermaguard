@@ -24,12 +24,12 @@ Level 2 event-day mode (issue #60; see docs/HIDDEN_RUNBOOK.md):
   python scripts/12_run_hidden.py --images data/hidden --metadata <metadata.csv> \
       --system --run runs/effb0_s42 runs/convnext_t_s42 runs/effb3_s42 \
       --expected-count 200
-  -> outputs/hidden/submission.csv (image_id,prediction,decision),
+  -> outputs/hidden/health_submission.csv (image_id,predicted_label,decision),
      outputs/hidden/case_records.jsonl (full SixAgentSystem records),
      outputs/hidden/manifest.json (decision log); the submission is
      validated in-process and the command exits non-zero if it is invalid.
   python scripts/12_run_hidden.py --images data/hidden \
-      --validate outputs/hidden/submission.csv --expected-count 200
+      --validate outputs/hidden/health_submission.csv --expected-count 200
 
 Outputs (in --out-dir):
   case_records.jsonl  one validated CaseRecord per image (ground_truth null)
@@ -168,8 +168,14 @@ def write_outputs(records: list[dict], out_dir: Path) -> dict:
             "predictions_csv": out_dir / "predictions.csv"}
 
 
-CSV_DECISIONS = ("AUTO_TRIAGE", "REFER", "RE_IMAGE")
-SUBMISSION_HEADER = ["image_id", "prediction", "decision"]
+# The organizers' upload format (c-thon.vercel.app/health/L2, "Rules the validator enforces"):
+# file health_submission.csv, header image_id,predicted_label,decision, decision spelled
+# AUTO-TRIAGE / RE-IMAGE / REFER. Internally the coordinator's csv_row keeps AUTO_TRIAGE /
+# RE_IMAGE; only the submission file is written in the official spelling.
+SUBMISSION_NAME = "health_submission.csv"
+OFFICIAL_DECISION = {"AUTO_TRIAGE": "AUTO-TRIAGE", "REFER": "REFER", "RE_IMAGE": "RE-IMAGE"}
+CSV_DECISIONS = tuple(OFFICIAL_DECISION.values())
+SUBMISSION_HEADER = ["image_id", "predicted_label", "decision"]
 
 
 # --- Metadata schema tolerance (issue #82) --------------------------------
@@ -302,7 +308,7 @@ def run_hidden_system(image_index: dict, system, metadata_by_id: dict | None = N
 
 
 def write_submission(records: list[dict], out_dir: Path) -> dict:
-    """Level 2 outputs: full case records + the organizers' submission.csv
+    """Level 2 outputs: full case records + the organizers' health_submission.csv
     (header exactly image_id,prediction,decision, from each record's
     csv_row produced by the coordinator)."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -310,13 +316,13 @@ def write_submission(records: list[dict], out_dir: Path) -> dict:
     with open(records_path, "w", encoding="utf-8") as f:
         for r in records:
             f.write(json.dumps(r) + "\n")
-    submission_path = out_dir / "submission.csv"
+    submission_path = out_dir / SUBMISSION_NAME
     with open(submission_path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(SUBMISSION_HEADER)
         for r in records:
             row = r["csv_row"]
-            w.writerow([row["image_id"], row["prediction"] or "", row["decision"]])
+            w.writerow([row["image_id"], row["prediction"] or "", OFFICIAL_DECISION[row["decision"]]])
     return {"records": records_path, "submission": submission_path}
 
 
@@ -359,7 +365,7 @@ def validate_submission(submission_path, expected_ids: set | None = None,
             problems.append(f"row {r} does not have exactly 3 fields")
             continue
         if r[1] not in CLASSES:
-            problems.append(f"{r[0]}: prediction {r[1]!r} is not one of the 7 class codes")
+            problems.append(f"{r[0]}: predicted_label {r[1]!r} is not one of the 7 class codes")
         if r[2] not in CSV_DECISIONS:
             problems.append(f"{r[0]}: decision {r[2]!r} not in {CSV_DECISIONS}")
     return problems
@@ -406,9 +412,9 @@ def main():
                     help="organizers' metadata CSV; its image_id set must match the image files exactly")
     ap.add_argument("--system", action="store_true",
                     help="Level 2 mode: run dermaguard.pipeline.SixAgentSystem and write "
-                         "submission.csv (image_id,prediction,decision) + full case records")
+                         "health_submission.csv (image_id,predicted_label,decision) + full case records")
     ap.add_argument("--validate", default=None, metavar="CSV",
-                    help="validate an existing submission.csv against the checks and exit")
+                    help="validate an existing health_submission.csv against the checks and exit")
     ap.add_argument("--expected-count", type=int, default=None,
                     help="expected row count for validation (200 on event day)")
     ap.add_argument("--run", nargs="+", default=[],

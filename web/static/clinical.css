@@ -260,3 +260,9 @@ dialog h2 { margin: 0 0 var(--s3); font-size: 16px; }
 
 .field-stack { grid-template-columns: 1fr; gap: var(--s1); }
 .field-stack input[type="file"] { width: 100%; font-size: 12px; color: var(--ink-2); }
+
+.batch { border-top: 1px solid var(--rule); }
+.batch-title { font-size: 13px; margin: 0 0 var(--s2); }
+.batch-actions { display: flex; gap: var(--s2); margin-top: var(--s3); }
+.batch-progress { font-size: 12px; color: var(--ink-2); margin: var(--s3) 0 0; }
+.worklist-actions { display: flex; gap: var(--s2); border-top: 1px solid var(--rule); }
