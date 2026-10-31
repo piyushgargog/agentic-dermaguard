@@ -117,6 +117,47 @@ def fake_model(tmp: Path) -> Path:
     return path
 
 
+def _legacy_v1_mask(rgb):
+    """The v1 segmentation construction, replicated from primitives: blurred
+    L*, Otsu, dark side then bright side, largest component that is not
+    mostly on the rim, fill holes. No closing anywhere."""
+    from scipy import ndimage as ndi
+
+    from dermaguard.agents.lesion import _rim_mask, otsu_threshold, rgb2lab
+
+    lab = rgb2lab(rgb)
+    fov = lab[..., 0] > 8.0
+    work = ndi.gaussian_filter(lab[..., 0].copy(), sigma=2.0)
+    inside = work[fov]
+    thr = otsu_threshold(inside) if inside.size else 0.0
+
+    def candidate(raw0):
+        raw = raw0 & fov
+        labels, n = ndi.label(raw)
+        if n == 0:
+            return raw, 0.0
+        rim = _rim_mask(fov)
+        sizes = ndi.sum(raw, labels, index=np.arange(1, n + 1))
+        order = np.argsort(-sizes)
+        fallback = int(order[0]) + 1
+        for idx in order:
+            lab_id = int(idx) + 1
+            comp = labels == lab_id
+            per = int(comp.sum())
+            rim_share = float((comp & rim).sum()) / per if per else 0.0
+            if rim_share < 0.5:
+                mask = ndi.binary_fill_holes(comp)
+                return mask, float(mask.sum()) / float(fov.sum())
+            fallback = lab_id
+        mask = ndi.binary_fill_holes(labels == fallback)
+        return mask, float(mask.sum()) / float(fov.sum())
+
+    primary, area = candidate(work <= thr)
+    if 0.01 <= area <= 0.80:
+        return primary
+    return candidate(work > thr)[0]
+
+
 class LesionV2Test(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -154,6 +195,19 @@ class LesionV2Test(unittest.TestCase):
         rep = agent.analyze("frame", frame_image())
         self.assertIn("lesion_touches_border", rep.reliability_flags)
         self.assertIsNone(rep.suspicion_score)
+
+    def test_primary_path_is_byte_identical_to_v1(self):
+        """PR #115 review: closing applies only to the a*/b* rescue
+        candidates, so any image v1 could segment keeps its exact v1 mask —
+        and therefore its exact score with the shipped model."""
+        from dermaguard.agents.lesion import segment_lesion
+        from dermaguard.io import load_rgb, to_work_array
+
+        for fixture in (round_lesion, veil_lesion, globule_lesion):
+            rgb = to_work_array(load_rgb(fixture()))
+            mask, _, _ = segment_lesion(rgb)
+            self.assertTrue(np.array_equal(mask, _legacy_v1_mask(rgb)),
+                            fixture.__name__)
 
     def test_new_cues_are_model_features_and_score(self):
         for name in ("blue_white_veil", "pigment_network", "globule_count"):
