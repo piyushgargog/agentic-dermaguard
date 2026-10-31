@@ -59,7 +59,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from dermaguard.audit import DECISION_CONFIGS, AuditChain, sha256_file, system_fingerprint
-from dermaguard.data import index_images
+from dermaguard.data import index_images, normalize_image_id
 from dermaguard.labels import CLASSES
 from dermaguard.orchestrator import combine
 from dermaguard.schemas import DiagnosisResult
@@ -184,7 +184,8 @@ SUBMISSION_HEADER = ["image_id", "predicted_label", "decision"]
 # would silently become context-UNKNOWN. load_metadata therefore normalizes
 # column names (case-insensitive, trimmed, alias map) and values BEFORE the
 # id verification, and prints a mapping/coverage report so a bad schema is
-# loud, never silent. The image_id verification itself is unchanged.
+# loud, never silent. Ids themselves are stem-normalized before the
+# verification (issue #98, dermaguard.data.normalize_image_id).
 COLUMN_ALIASES = {
     "age": "age", "age_approx": "age", "patient_age": "age",
     "sex": "sex", "gender": "sex",
@@ -245,6 +246,17 @@ def load_metadata(path, image_index: dict) -> dict:
             nr["localization"] = _norm_site(nr["localization"])
         norm_rows.append(nr)
     rows = norm_rows
+    # Ids are normalized to file stems BEFORE the duplicate check and the
+    # both-ways verification (issue #98): a pack whose metadata says
+    # "ISIC_001.jpg" (or "images/ISIC_001.JPG") means the file ISIC_001.jpg,
+    # and two rows that normalize to the same id are duplicates.
+    n_normalized = 0
+    for r in rows:
+        normalized = normalize_image_id(r["image_id"])
+        if normalized != str(r["image_id"]).strip():
+            n_normalized += 1
+        r["image_id"] = normalized
+    print(f"metadata ids normalized: {n_normalized} of {len(rows)}")
     meta_ids = [r["image_id"] for r in rows]
     if len(meta_ids) != len(set(meta_ids)):
         raise SystemExit(f"metadata CSV {path} contains duplicate image_id values")
