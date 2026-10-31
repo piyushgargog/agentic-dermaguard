@@ -159,6 +159,10 @@ the submitted decisions were fixed before any score came back.
   service was using ~6 cores). Before 10:00: pause Windows Update, close the
   browser and video calls (and any AI noise-cancel app), run nothing else.
   AWS: measured by Prateek on #79.
+- Second operator's machine (2 cores, the section 7 reproduction of the
+  real pack): **3.765 s/image → 12 m 33 s for 200** (31 Oct ~05:07–05:20).
+  End to end from the pack landing on disk (~05:00) to the validated CSV
+  (~05:20) was about 20 minutes.
 - If the projected full run exceeds the slot on the laptop, run on AWS
   from the start — do not start on one machine and switch mid-run.
 
@@ -237,9 +241,19 @@ which shows that the runner, CoordinatorAgent and TriagePolicy are
 deterministic. It does not show that a second machine reproduces the real
 system.
 
-**Still to do before 09:30:** run the exact runbook command on the real
-dry-run pack and check that the sha256 equals `dd7de3ff…`. If it differs,
-post the first differing row on #78.
+**Second-operator reproduction (Vaibhav, 31 Oct ~05:07–05:20): DONE —
+exact match.** The exact runbook command was run on the real dry-run pack
+in a fresh copy of the `main` state the reference was produced on, full
+`SixAgentSystem`, all six agents. `submission.csv` sha256
+`dd7de3ff13526b097c6c9f09aabb22f9f2336b1b0660627614eb97aea230f03e` —
+byte-identical to the reference; decisions AUTO_TRIAGE 117 / REFER 71 /
+RE_IMAGE 12; in-process submission validation PASS. The run's audit chain
+was verified separately with `scripts/20_verify_audit.py`: 200 entries,
+INTACT, Merkle root
+`bfe3a1084664e783f816209621003ddca23704e4efdf819785b59fa95875d2e1`. (That
+root is over this run's own chain, so it differs from the reference run's
+root; the submission bytes are what must match, and they do.) Result also
+posted on issue #78.
 
 Lesson already applied: `case_records.jsonl` rationale text changes between
 code versions (newer `main` adds the Bayes cost-ratio sentence), so **both
@@ -258,7 +272,7 @@ only then is the single CSV submitted. Nobody submits on their own.
 - [ ] Real-model timing on AWS (#79).
 - [x] Runner determinism on recorded probabilities (issue #78, sha256 d672950f…).
 - [x] Real-model run on the laptop: validation PASS, audit chain INTACT, 1.98 s/image idle (00:26), 6.44 s/image with the CPU shared (04:22).
-- [ ] Second-operator reproduction of the real pack: sha256 must equal dd7de3ff… (issue #78).
+- [x] Second-operator reproduction of the real pack: sha256 equals dd7de3ff… (issue #78, 31 Oct ~05:20 — section 7).
 - [x] Audit chain verified on a real run + tamper demo rehearsed
       (issue #87): INTACT, root matched the manifest, tampered decision
       detected at the entry, the next link, and the Merkle root.
