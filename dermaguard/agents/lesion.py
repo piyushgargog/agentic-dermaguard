@@ -59,13 +59,15 @@ Feature table (every feature the report carries):
 |                    | as [x, y] pairs normalized to [0, 1] of the image; | or None  | report draws it  |
 |                    | None when there is no usable mask                  |          | over the image   |
 
-Segmentation (v2, issue #110): the primary candidate is the v1 one — blurred
-L* -> Otsu inside the FOV -> darker side -> morphological closing -> largest
-component that does not mostly touch the border -> fill holes. When the
-primary is unusable (area outside the plausibility band, or the chosen mask
-mostly runs off the rim, so it would be withheld anyway), the same
-construction is tried on the other Lab channels and sides — L* bright side,
-a* (red-green) both sides, b* (blue-yellow) both sides — and the largest
+Segmentation (v2, issue #110): the primary candidate is the v1 one, byte
+for byte — blurred L* -> Otsu inside the FOV -> darker side -> largest
+component that does not mostly touch the border -> fill holes (no closing
+on either L* side, so already-scoreable images keep their exact v1 masks
+and scores). When the primary is unusable (area outside the plausibility
+band, or the chosen mask mostly runs off the rim, so it would be withheld
+anyway), the same construction — plus morphological closing — is tried on
+the other Lab channels and sides — L* bright side, a* (red-green) both
+sides, b* (blue-yellow) both sides — and the largest
 clean candidate (in-band area, not rim-touching, and — when the primary is
 in band — at least a quarter of the primary's area, so a fragment of a rim
 lesion is never accepted as the whole lesion) wins; ties keep the channel
@@ -159,19 +161,28 @@ DERM_COLORS = {
 }
 
 
-def _select_component(raw: np.ndarray, fov: np.ndarray) -> tuple[np.ndarray, float, float]:
-    """Largest component of one thresholded channel side, after morphological
-    closing (#110: closing bridges hair-thin gaps in the lesion before the
-    components are counted). Returns (mask, area_frac, border_touch_frac):
-    the largest component that is not mostly on the FOV rim. A larger
-    rim-dominated component rejected along the way propagates its border
-    contact, so a chosen fragment is never scored as a whole lesion."""
-    # border_value=1: with 0, closing would eat the outermost pixel ring of
-    # a border-touching component (dilation cannot restore what lies outside
-    # the image), and the rim test below would no longer see its border
-    # contact — a rim lesion would look interior. 1 keeps border contact.
-    mask = ndi.binary_closing(raw & fov, structure=np.ones((3, 3)),
-                              border_value=1) & fov
+def _select_component(raw: np.ndarray, fov: np.ndarray,
+                      close: bool = False) -> tuple[np.ndarray, float, float]:
+    """Largest component of one thresholded channel side. Returns
+    (mask, area_frac, border_touch_frac): the largest component that is not
+    mostly on the FOV rim. A larger rim-dominated component rejected along
+    the way propagates its border contact, so a chosen fragment is never
+    scored as a whole lesion.
+
+    close=True applies morphological closing first (#110: closing bridges
+    hair-thin gaps in the lesion before the components are counted). It is
+    used ONLY for the a*/b* rescue candidates: the L* primary and the L*
+    bright fallback run with close=False, byte-identical to the v1 path, so
+    already-scoreable images keep their exact v1 masks and scores (review
+    of PR #115)."""
+    mask = raw & fov
+    if close:
+        # border_value=1: with 0, closing would eat the outermost pixel ring
+        # of a border-touching component (dilation cannot restore what lies
+        # outside the image), and the rim test below would no longer see its
+        # border contact — a rim lesion would look interior. 1 keeps it.
+        mask = ndi.binary_closing(mask, structure=np.ones((3, 3)),
+                                  border_value=1) & fov
     fov_area = max(float(fov.sum()), 1.0)
     labels, n = ndi.label(mask)
     if n == 0:
@@ -224,7 +235,9 @@ def segment_lesion(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, dict]:
         thr = otsu_threshold(inside) if inside.size else 0.0
         for dark_side in (True, False):
             raw = blurred <= thr if dark_side else blurred > thr
-            candidates.append(_select_component(raw, fov))
+            # Closing only on the new a*/b* candidates; both L* sides keep
+            # the legacy v1 construction (see _select_component).
+            candidates.append(_select_component(raw, fov, close=channel > 0))
     primary = candidates[0]                    # L*, darker side (v1)
     frac = primary[1]
     if MIN_AREA_FRAC <= frac <= MAX_AREA_FRAC and primary[2] <= BORDER_TOUCH_FRAC:
