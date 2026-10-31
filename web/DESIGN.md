@@ -6,7 +6,7 @@ Audience: a judging panel and a screening clinician, both sceptical, reading on 
 projector. Tone: precise, sober, accountable. Not playful, not chatty, not decorative.
 Constraints: vanilla HTML/CSS/JS, CSP self-only, no external fonts, WCAG AA, light + dark.
 Default to avoid: the AI-assistant look (chat bubbles, serif hero, warm accent, centered
-marketing copy), which is what the first version copied from DocuLens.
+marketing copy), which is what the first version of this UI looked like.
 
 This interface believes a screening result is a report, not a conversation. Its ancestors
 are the pathology report and the radiology worklist: a header that identifies the case, a
@@ -38,6 +38,13 @@ screening tool should feel steady.
 
 **Is not:** a chat assistant, a marketing landing page, or a dashboard of bright cards.
 Kills on sight: speech bubbles, gradients, emoji, big hero headlines, decorative icons.
+
+**Run summary.** The same report grammar for a whole run: a stats row (cases, AUTO_TRIAGE
+correct / incorrect, REFER, RE_IMAGE, accuracy, macro F1, high-risk auto-triaged), then the format
+check, the confusion matrix (diagonal on a tint, zeros in grey ink) and class-wise errors.
+
+**Audit line.** The status bar shows whether the server's audit chain verifies, and A6 shows the
+entry hash: accountability is visible, not claimed.
 
 **Signature move:** the agent chain. Six cells A1→A6 in one row like a lab panel; each shows
 its verdict in mono, and only the agent whose rule decided the case is drawn in full ink

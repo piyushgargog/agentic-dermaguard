@@ -8,10 +8,10 @@ network needed. Image fixtures are synthetic (tests.test_track_c_quality).
 Covers the issue's matrix: health 200; analyze returns quality + diagnosis
 + decision; a bad file returns 415; an oversize file returns 413 — plus the
 edge cases from the checklist (empty file, corrupt jpg, tiny 50x50, PNG with
-alpha, two uploads in a row, filename traversal, decompression-bomb header)
-and the DocuLens parity anchors served in the page (topbar, theme button,
-dropzone, chat view, sidebar list, footer, privacy dialog, toasts) with the
-security/privacy headers. Two regression tests pin bugs found in QA:
+alpha, two uploads in a row, filename traversal, decompression-bomb header),
+the dashboard structure served in the page (intake, worklist, run summary,
+agent chain, theme button, footer, privacy dialog), the run summary and the
+audit chain endpoints, and the security/privacy headers. Two regression tests pin bugs found in QA:
   * /api/info returned 500 (KeyError) when agents were not loaded -> 503.
   * An image whose header declares huge dimensions crashed analyze with an
     uncaught PIL DecompressionBombError -> 413.
@@ -95,6 +95,20 @@ class WebAppTest(unittest.TestCase):
 
     def analyze(self, name, data, ctype="image/jpeg"):
         return self.client.post("/api/analyze", files={"file": (name, data, ctype)})
+
+    def test_analyze_includes_a3_contour_field(self):
+        # Issue #75: the A3 block carries the segmentation contour to the client:
+        # a polygon of [x, y] points in [0, 1] (<= 64), or None when there is no
+        # usable mask. Never absent, never fabricated.
+        resp = self.analyze("lesion.jpg", _jpeg_bytes(self.img))
+        self.assertEqual(resp.status_code, 200)
+        features = resp.json()["agents"]["A3_lesion"]["features"]
+        self.assertIn("contour", features)
+        contour = features["contour"]
+        if contour is not None:
+            self.assertLessEqual(len(contour), 64)
+            for x, y in contour:
+                self.assertTrue(0.0 <= x <= 1.0 and 0.0 <= y <= 1.0)
 
     # -- basics -------------------------------------------------------------
     def test_health_200(self):
@@ -292,6 +306,26 @@ class WebAppTest(unittest.TestCase):
         self.assertEqual(a["n"], 2)
         server.STATE["audit"].entries[0]["decision"] = "AUTO_TRIAGE" if first["decision"] != "AUTO_TRIAGE" else "REFER"
         self.assertFalse(self.client.get("/api/audit").json()["ok"])
+
+    # -- capacity planner (#86) ---------------------------------------------
+    def test_operating_curve_200_with_file(self):
+        curve = self.tmp / "risk_coverage.csv"
+        curve.write_text("tau_margin,coverage,selective_risk,n,refer_rate,auto_high_risk\n"
+                         "0.0,0.6,0.02,100,0.33,1\n0.04,0.55,0.015,100,0.38,0\n")
+        with mock.patch.object(server, "CURVE_FILES", [curve]):
+            r = self.client.get("/api/operating-curve")
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertEqual(len(body["points"]), 2)
+        self.assertEqual(body["deployed"]["point"]["tau_margin"], 0.0)  # configs/safety_policy.json
+        self.assertIn("does not change the deployed policy", body["note"])
+        self.assertNotIn(str(self.tmp), r.text)
+
+    def test_operating_curve_404_without_file(self):
+        with mock.patch.object(server, "CURVE_FILES", [self.tmp / "missing.csv"]):
+            r = self.client.get("/api/operating-curve")
+        self.assertEqual(r.status_code, 404)
+        self.assertNotIn("Traceback", r.text)
 
     def test_audit_disabled_without_chain(self):
         server.STATE.pop("audit", None)

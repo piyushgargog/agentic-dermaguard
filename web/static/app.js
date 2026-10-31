@@ -14,6 +14,22 @@ const TONE = { "AUTO TRIAGE": "ok", REFER: "warn", "RE-IMAGE": "bad",
   LOW: "ok", MODERATE: "warn", ELEVATED: "warn", HIGH: "bad", UNKNOWN: "none", ok: "ok", warn: "warn", fail: "bad" };
 const PRIORITY = { "RE-IMAGE": 0, REFER: 1, "AUTO TRIAGE": 2 };
 const DECIDED_BY = { R1: "A1", R2: "A5", R3: "A2", R4: "A6" };
+const TRIGGER_LABEL = {
+  model_disagreement: "models disagree",
+  conformal_high_risk_not_excluded: "cancer not ruled out (95% set)",
+  unstable_prediction: "unstable under small image changes",
+  lesion_suspicion_vs_benign: "lesion suspicious, prediction benign",
+  context_risk_vs_benign: "high-risk context, prediction benign",
+  low_confidence: "low confidence",
+  epistemic_uncertainty: "models uncertain",
+  evidence_conflict: "agents' evidence conflicts",
+  degraded_image_borderline: "degraded image, borderline risk",
+  unreliable_lesion_evidence: "lesion analysis unreliable",
+};
+const CAUTION_ONLY = new Set(["degraded_image_borderline", "unreliable_lesion_evidence"]);
+const triggerText = (t) => TRIGGER_LABEL[t] || t.replace(/_/g, " ");
+const withLabels = (s) => s.replace(/\b[a-z]+(?:_[a-z]+)+\b/g, (m) => TRIGGER_LABEL[m] || m);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const CHECK_LABEL = { blur: "Focus (blur)", exposure_dark: "Exposure, dark", exposure_bright: "Exposure, clipped",
   glare: "Glare", hair: "Hair / obstruction", fov: "Field of view" };
 
@@ -35,7 +51,9 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 const tag = (text, tone) => el("span", { class: `tag tag-${tone || TONE[text] || "none"}`, text });
-const num = (v, d = 3) => (typeof v === "number" ? v.toFixed(d) : String(v ?? "—"));
+const num = (v, d = 3) => (typeof v === "number" ? v.toFixed(d)
+  : Array.isArray(v) ? v.join(", ").replace(/_/g, " ") : String(v ?? "—"));
+const COUNT_FEATURES = new Set(["n_colors", "diameter_px"]);
 
 function showToast(text) {
   const t = $("toast");
@@ -120,7 +138,7 @@ function renderWorklist() {
   }
   const n = (d) => cases.filter((c) => c.result.triage.decision === d).length;
   $("counts").textContent = cases.length
-    ? `${cases.length} cases · ${n("AUTO TRIAGE")} auto · ${n("REFER")} refer · ${n("RE-IMAGE")} re-image` : "0 cases";
+    ? `${plural(cases.length, "case", "cases")} · ${n("AUTO TRIAGE")} auto · ${n("REFER")} refer · ${n("RE-IMAGE")} re\u2011image` : "0 cases";
   $("cases-empty").hidden = cases.length > 0;
   syncWorklistActions();
 }
@@ -196,7 +214,7 @@ function renderReport(c) {
   dec.className = `verdict-decision ${TONE[decision]}`;
   dec.textContent = CODE[decision];
   $("r-pred").replaceChildren("Prediction ", el("span", { class: "mono", text: d.predicted_class }),
-    ` · ${d.class_name} · p = `, el("span", { class: "mono", text: num(d.confidence) }));
+    ` · ${d.class_name} · ensemble p = `, el("span", { class: "mono", text: num(d.confidence) }));
   const fired = (fin.rationale || r.triage.reasons || []).find((s) => /^R[1-4]:/.test(s)) || "";
   $("r-why").textContent = fired;
 
@@ -214,11 +232,14 @@ function renderReport(c) {
     chainCell("A4", "Context", ctx ? ctx.risk_indicator : "n/a",
       ctx ? (ctx.missing_fields.length ? `missing: ${ctx.missing_fields.join(", ")}` : "all fields present") : "agent not loaded", "warn", false),
     chainCell("A5", "Safety", safety ? safety.level : "n/a",
-      safety ? (safety.triggers.length ? safety.triggers.join(", ") : "no conflict") : "", TONE[decision], decidedBy === "A5"),
+      safety ? (safety.triggers.length ? safety.triggers.map(triggerText).join(", ") : "no conflict") : "", TONE[decision], decidedBy === "A5"),
     chainCell("A6", "Coordinator", CODE[decision], rule ? `rule ${rule}` : "", TONE[decision], decidedBy === "A6"));
 
   $("r-img").src = c.url;
-  $("r-img-cap").textContent = `Submitted image · age ${c.intake.age || "—"} · ${c.intake.sex || "sex —"} · ${c.intake.site || "site —"}`;
+  outlineContour = lesion && lesion.features ? lesion.features.contour : null;
+  drawOutline();
+  $("r-img-cap").textContent = `Submitted image · age ${c.intake.age || "—"} · ${c.intake.sex || "sex —"} · ${c.intake.site || "site —"}`
+      + (lesion ? (outlineContour ? " · A3 segmentation outline in blue" : " · A3 outline unavailable (no reliable segmentation)") : "");
   $("r-cam").hidden = !r.gradcam;
   if (r.gradcam) $("r-cam").src = r.gradcam;
   $("r-cam-cap").textContent = r.gradcam
@@ -257,9 +278,10 @@ function renderReport(c) {
   // A3
   sections.append(agentSection("A3", "Lesion analysis", lesion ? lesion.suspicion_level : null,
     ...(lesion
-      ? [kv(Object.entries(lesion.features || {}).map(([k, v]) => [k.replace(/_/g, " "), num(v)])),
+      ? [kv(Object.entries(lesion.features || {}).filter(([k]) => k !== "contour")
+          .map(([k, v]) => [k.replace(/_/g, " "), COUNT_FEATURES.has(k) && typeof v === "number" ? String(Math.round(v)) : num(v)])),
         lesion.reliability_flags.length ? el("div", { class: "flag-list" }, ...lesion.reliability_flags.map((f) => tag(f, "warn"))) : null,
-        list(lesion.reasons || [])]
+        list((lesion.reasons || []).map((t) => t.replace(/_/g, " ")))]
       : [el("p", { class: "unavailable", text: "Lesion analysis agent not loaded in this build." })])));
 
   // A4
@@ -280,15 +302,19 @@ function renderReport(c) {
     : [];
   sections.append(agentSection("A5", "Safety review", safety ? safety.level : null,
     ...(safety
-      ? [safety.triggers.length ? el("div", { class: "flag-list" }, ...safety.triggers.map((t) => tag(t, safety.veto ? "bad" : "warn"))) : null,
-        list(safety.justification || [])]
+      ? [safety.triggers.length ? el("div", { class: "flag-list" }, ...safety.triggers.map((t) => {
+          const node = tag(triggerText(t), safety.veto && !CAUTION_ONLY.has(t) ? "bad" : "warn");
+          node.title = t;
+          return node;
+        })) : null,
+        list((safety.justification || []).map(withLabels))]
       : []),
     ...agreement));
 
   // A6
   const rejected = (fin.trace && fin.trace.rejected) || {};
   sections.append(agentSection("A6", "Coordinator decision", CODE[decision],
-    list((fin.rationale || r.triage.reasons || []).filter((s) => !s.startsWith("Not chosen")), true),
+    list((fin.rationale || r.triage.reasons || []).filter((s) => !s.startsWith("Not chosen")).map(withLabels), true),
     Object.keys(rejected).length
       ? table(["Not chosen", "Why"], Object.entries(rejected).map(([k, v]) => [tag(CODE[k], TONE[k]), v]))
       : null,
@@ -297,6 +323,31 @@ function renderReport(c) {
 
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
+
+// ---------- A3 outline overlay (#75) ----------
+// The contour arrives normalized to the original image; the figure displays
+// it with object-fit: cover in a 4:3 box, so the points are mapped into the
+// cover-cropped space from the natural aspect ratio. Until the image loads
+// (natural size unknown) the raw points are drawn and the load event redraws
+// them exactly. SVG attributes are set with setAttribute (CSP: no inline
+// style attributes anywhere).
+let outlineContour = null;
+function drawOutline() {
+  const svg = $("r-outline"), line = $("r-outline-line"), img = $("r-img");
+  const show = !!(outlineContour && outlineContour.length >= 3 && $("outline-toggle").checked);
+  svg.hidden = !show;
+  if (!show) return;
+  let pts = outlineContour;
+  const nw = img.naturalWidth, nh = img.naturalHeight, box = 4 / 3;
+  if (nw && nh) {
+    const ar = nw / nh;
+    if (ar > box) { const f = box / ar, off = (1 - f) / 2; pts = pts.map(([x, y]) => [(x - off) / f, y]); }
+    else if (ar < box) { const f = ar / box, off = (1 - f) / 2; pts = pts.map(([x, y]) => [x, (y - off) / f]); }
+  }
+  line.setAttribute("points", pts.map(([x, y]) => `${x},${y}`).join(" "));
+}
+$("outline-toggle").addEventListener("change", drawOutline);
+$("r-img").addEventListener("load", drawOutline);
 
 // ---------- batch intake (issue #83) ----------
 // Many images, one at a time through the same /api/analyze as a single
@@ -603,7 +654,7 @@ async function refreshAudit() {
     node.hidden = !a.enabled;
     if (!a.enabled) return;
     node.dataset.state = a.ok ? "" : "down";
-    node.textContent = a.ok ? `audit chain intact · ${a.n} entries` : `audit chain BROKEN at entry ${a.first_bad}`;
+    node.textContent = a.ok ? `audit chain intact · ${plural(a.n, "entry", "entries")}` : `audit chain BROKEN at entry ${a.first_bad}`;
     node.title = `head ${a.head}
 Merkle root ${a.merkle_root}`;
   } catch { /* the status bar already shows an unreachable server */ }
@@ -627,3 +678,91 @@ themeBtn.addEventListener("click", () => {
 const privacy = $("privacy-dialog");
 $("privacy-btn").addEventListener("click", () => privacy.showModal());
 privacy.addEventListener("click", (e) => { if (e.target === privacy) privacy.close(); });
+
+// ---------- capacity planner (GET /api/operating-curve) ----------
+// Planning only: the readouts come from the eval risk-coverage curve and never change the deployed
+// policy. The SVG is built with createElementNS + setAttribute (no inline style, no chart library).
+const SVGNS = "http://www.w3.org/2000/svg";
+let curve = null;
+
+function svgEl(name, attrs = {}, text) {
+  const node = document.createElementNS(SVGNS, name);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+const referRate = (p) => (typeof p.refer_rate === "number" ? p.refer_rate : 1 - p.coverage);
+const pct = (v) => `${(v * 100).toFixed(1)}%`;
+const perThousand = (v) => (typeof v === "number" ? String(Math.round(v * 1000)) : "—");
+
+// The safest point that fits the capacity: the most referrals that stay within it.
+function pickPoint(cap) {
+  const pts = curve.points;
+  const fits = pts.filter((p) => referRate(p) <= cap + 1e-9);
+  if (!fits.length) return { p: pts.reduce((a, b) => (referRate(b) < referRate(a) ? b : a)), fits: false };
+  const best = fits.reduce((a, b) => (referRate(b) > referRate(a) ||
+    (referRate(b) === referRate(a) && (b.selective_risk ?? 1) < (a.selective_risk ?? 1)) ? b : a));
+  return { p: best, fits: true };
+}
+
+function drawCurve(chosen) {
+  const svg = $("planner-svg");
+  svg.replaceChildren(svgEl("title", { id: "planner-svg-title" }, "Risk-coverage curve"));
+  const W = 360, H = 200, L = 44, R = 12, T = 12, B = 32;
+  const pts = curve.points.filter((p) => typeof p.selective_risk === "number").sort((a, b) => a.coverage - b.coverage);
+  if (!pts.length) return;
+  const target = 1 - (curve.deployed.target_auto_accuracy ?? 0.97);
+  const xs = pts.map((p) => p.coverage);
+  const x0 = Math.max(0, Math.min(...xs) - 0.02), x1 = Math.min(1, Math.max(...xs) + 0.02);
+  const y1 = Math.max(target, ...pts.map((p) => p.selective_risk)) * 1.15 || 0.05;
+  const sx = (v) => L + ((v - x0) / (x1 - x0 || 1)) * (W - L - R);
+  const sy = (v) => H - B - (v / y1) * (H - T - B);
+  svg.append(svgEl("line", { class: "pc-axis", x1: L, y1: H - B, x2: W - R, y2: H - B }),
+    svgEl("line", { class: "pc-axis", x1: L, y1: T, x2: L, y2: H - B }),
+    svgEl("line", { class: "pc-target", x1: L, y1: sy(target), x2: W - R, y2: sy(target) }),
+    svgEl("polyline", { class: "pc-line", points: pts.map((p) => `${sx(p.coverage)},${sy(p.selective_risk)}`).join(" ") }));
+  for (const p of pts) svg.append(svgEl("circle", { class: "pc-pt", cx: sx(p.coverage), cy: sy(p.selective_risk), r: 1.8 }));
+  const dep = curve.deployed.point;
+  if (typeof dep.selective_risk === "number")
+    svg.append(svgEl("circle", { class: "pc-deployed", cx: sx(dep.coverage), cy: sy(dep.selective_risk), r: 6 }));
+  if (typeof chosen.selective_risk === "number")
+    svg.append(svgEl("circle", { class: "pc-chosen", cx: sx(chosen.coverage), cy: sy(chosen.selective_risk), r: 4 }));
+  svg.append(svgEl("text", { class: "pc-label", x: L, y: H - 8 }, `AUTO_TRIAGE share ${pct(x0)}`),
+    svgEl("text", { class: "pc-label", x: W - R, y: H - 8, "text-anchor": "end" }, pct(x1)),
+    svgEl("text", { class: "pc-label", x: 4, y: T + 8 }, `err ${pct(y1)}`),
+    svgEl("text", { class: "pc-label", x: 4, y: H - B }, "0%"));
+}
+
+function renderPlanner() {
+  const cap = Number($("cap-range").value) / 100;
+  $("cap-out").textContent = `${Math.round(cap * 100)}%`;
+  const { p, fits } = pickPoint(cap);
+  const risk = typeof p.selective_risk === "number" ? p.selective_risk : null;
+  const target = curve.deployed.target_auto_accuracy;
+  const hr = typeof p.auto_high_risk === "number" && p.n ? p.auto_high_risk / p.n : null;
+  $("planner-warn").hidden = fits;
+  $("planner-warn").textContent = fits ? "" :
+    `Even with the low-confidence veto off, ${pct(referRate(p))} of cases leave AUTO_TRIAGE; showing that point.`;
+  $("planner-stats").replaceChildren(
+    stat("AUTO_TRIAGE", pct(p.coverage), `not auto: ${pct(referRate(p))}`),
+    stat("AUTO ACCURACY", risk === null ? "—" : (1 - risk).toFixed(3), `declared target ≥ ${target ?? "—"}`,
+      risk === null || target == null ? null : 1 - risk >= target ? "ok" : "warn"),
+    stat("WRONG AUTO / 1,000", risk === null ? "—" : perThousand(p.coverage * risk), "per 1,000 patients screened"),
+    stat("HIGH-RISK IN AUTO / 1,000", perThousand(hr), hr === null ? "column not in this curve file" : "mel, bcc or akiec auto-triaged"));
+  drawCurve(p);
+}
+
+async function loadPlanner() {
+  try {
+    const res = await fetch("/api/operating-curve");
+    if (!res.ok) return;  // no curve on this server: the dashboard works without the planner
+    curve = await res.json();
+    if (!curve.points || !curve.points.length) return;
+    $("planner-note").textContent = curve.note;
+    $("cap-range").value = String(Math.round(referRate(curve.deployed.point) * 100));
+    $("planner").hidden = false;
+    renderPlanner();
+  } catch { /* planner is optional */ }
+}
+$("cap-range").addEventListener("input", () => curve && renderPlanner());
+loadPlanner();

@@ -232,10 +232,15 @@ def main():
     # (0 = trigger off, i.e. the most automation).
     curve = []
     for tm in np.round(np.arange(0.0, 0.81, 0.04), 2):
-        s = summary(run(cs, triage, SafetyPolicy(**{**base, **params, "tau_margin": float(tm)}), conf_all, *final_agents,
-                        fusion=fusion_all))
+        d = run(cs, triage, SafetyPolicy(**{**base, **params, "tau_margin": float(tm)}), conf_all, *final_agents,
+                fusion=fusion_all)
+        s = summary(d)
+        # Extra columns feed the dashboard's capacity planner (GET /api/operating-curve).
         curve.append({"tau_margin": float(tm), "coverage": s["auto_triage"] / s["n"],
-                      "selective_risk": 1 - s["auto_accuracy"] if s["auto_accuracy"] is not None else None})
+                      "selective_risk": 1 - s["auto_accuracy"] if s["auto_accuracy"] is not None else None,
+                      "n": s["n"], "auto_triage": s["auto_triage"], "refer_rate": s["refer"] / s["n"],
+                      "re_image_rate": s["re_image"] / s["n"],
+                      "auto_high_risk": int(((d.decision == "AUTO TRIAGE") & d.label.isin(HIGH_RISK)).sum())})
     rep = Path(args.report_dir)
     rep.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(curve).to_csv(rep / "risk_coverage.csv", index=False)

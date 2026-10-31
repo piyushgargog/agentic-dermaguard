@@ -96,3 +96,16 @@ def test_rationale_traces_every_agent():
     for tag in ("A1", "A2", "A3", "A4", "A5", "R4"):
         assert tag in text, tag
     assert "missing age" in text
+
+
+def test_one_switch_in_six_fires_the_declared_instability_rule():
+    # Regression: tau_flip is stored as round(1/6, 4) = 0.1667 while one switch gives 1/6 = 0.16666...;
+    # the raw comparison silently required two switches.
+    policy = SafetyPolicy(tau_margin=0.0, tau_flip=round(1 / 6, 4))
+    d = dx("nv", 0.95)
+    one = {"flip_rate": 1 / 6, "switched_under": ["zoom_in_8%"]}
+    s = SafetyAgent(TRIAGE, policy).review(q(), d, agree("nv"), None, None, stability=one).to_dict()
+    assert "unstable_prediction" in s["triggers"] and s["veto"]
+    none = {"flip_rate": 0.0, "switched_under": []}
+    s = SafetyAgent(TRIAGE, policy).review(q(), d, agree("nv"), None, None, stability=none).to_dict()
+    assert "unstable_prediction" not in s["triggers"]

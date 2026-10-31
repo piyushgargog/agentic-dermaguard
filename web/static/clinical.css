@@ -171,7 +171,7 @@ a { color: var(--link); }
 .link-id { font: 600 11px var(--mono); letter-spacing: 0.04em; }
 .link-name { font-size: 12px; }
 .link-verdict { font: 600 14px var(--mono); margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.link-note { font-size: 12px; margin-top: 2px; }
+.link-note { font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
 .link.decided { color: var(--ink); background: var(--tint); box-shadow: inset 0 3px 0 var(--state, var(--ink)); }
 .link.decided .link-verdict { color: var(--state, var(--ink)); }
 .link.decided .link-id::after { content: " · decided"; font-weight: 500; }
@@ -180,7 +180,7 @@ a { color: var(--link); }
 @media (max-width: 880px) { .figures { grid-template-columns: 1fr; } }
 .figures figure { margin: 0; }
 .figures img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius); border: 1px solid var(--rule); background: var(--tint); display: block; }
-.figures img.square { aspect-ratio: 1; object-fit: contain; }
+.figures img.square { object-fit: contain; }
 .figures figcaption { font-size: 12px; color: var(--ink-3); margin-top: var(--s2); }
 
 .agent { padding: var(--s4) var(--s5); }
@@ -237,6 +237,30 @@ dialog h2 { margin: 0 0 var(--s3); font-size: 16px; }
 .matrix td.zero { color: var(--ink-3); }
 .agent .table + .hint { margin-top: var(--s3); }
 .audit-line { font-size: 11px; word-break: break-all; }
+
+/* ---------- A3 segmentation outline overlay (#75) ---------- */
+.figwrap { position: relative; }
+.outline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.outline polyline { fill: none; stroke: var(--link); stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.outline-toggle { display: inline-flex; align-items: center; gap: var(--s2); font-size: 12px; color: var(--ink-2); margin-top: var(--s2); cursor: pointer; }
+/* Capacity planner (intro area). SVG colours come from classes: the CSP blocks inline styles. */
+.planner { margin-top: var(--s5); padding-top: var(--s4); border-top: 1px solid var(--rule); }
+.planner-title { margin: 0 0 var(--s1); font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-3); }
+.planner-field { grid-template-columns: 170px 1fr 52px; }
+.planner-field output { font-family: var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
+.planner .stats { margin-top: var(--s3); border: 1px solid var(--rule); border-radius: var(--radius); }
+.planner-svg { display: block; width: 100%; max-width: 520px; height: auto; margin-top: var(--s3); }
+.pc-axis { stroke: var(--rule-strong); stroke-width: 1; }
+.pc-target { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 4 3; }
+.pc-line { fill: none; stroke: var(--ink-2); stroke-width: 1.5; }
+.pc-pt { fill: var(--ink-3); }
+.pc-deployed { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.pc-chosen { fill: var(--warn); }
+.pc-label { fill: var(--ink-3); font-family: var(--mono); font-size: 10px; }
+
+.field-stack { grid-template-columns: 1fr; gap: var(--s1); }
+.field-stack input[type="file"] { width: 100%; font-size: 12px; color: var(--ink-2); }
+
 .batch { border-top: 1px solid var(--rule); }
 .batch-title { font-size: 13px; margin: 0 0 var(--s2); }
 .batch-actions { display: flex; gap: var(--s2); margin-top: var(--s3); }

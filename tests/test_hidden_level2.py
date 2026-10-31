@@ -115,8 +115,87 @@ def test_validator_catches_problems(tmp_path=None):
     assert len(problems) >= 2
 
 
+def test_metadata_schema_tolerance(tmp_path=None):
+    """Issue #82: aliased columns + M/F + ISIC site names normalize to the
+    canonical A4 fields; an unknown column is ignored (and reported); the
+    image_id verification still hard-fails on a mismatched id set."""
+    import tempfile
+    tmp = Path(tmp_path) if tmp_path else Path(tempfile.mkdtemp())
+    mod = _load()
+    idx = _index(3)
+    aliased = tmp / "meta_aliased.csv"
+    with open(aliased, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["Image_ID", "Age", "gender", "site", "notes"])
+        w.writerow(["IMG_0000", 72, "M", "Posterior Torso", "x"])
+        w.writerow(["IMG_0001", 40, "f", "ANTERIOR_TORSO", "y"])
+        w.writerow(["IMG_0002", 55, "?", "head/neck", "z"])
+    meta = mod.load_metadata(aliased, idx)
+    assert meta["IMG_0000"] == {"age": "72", "sex": "male", "localization": "back"}
+    assert meta["IMG_0001"] == {"age": "40", "sex": "female", "localization": "trunk"}
+    # unrecognized sex -> 'unknown' (A4 treats it as missing); head/neck has
+    # no unambiguous HAM equivalent, stays unmatched for band fallback
+    assert meta["IMG_0002"]["sex"] == "unknown"
+    assert meta["IMG_0002"]["localization"] == "head/neck"
+    assert "notes" not in meta["IMG_0000"]  # unknown column dropped
+
+    # age_approx + anatom_site_general variants
+    variant = tmp / "meta_variant.csv"
+    with open(variant, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["image_id", "age_approx", "Sex", "anatom_site_general"])
+        for i in idx:
+            w.writerow([i, 60, "Female", "Lower_Extremity"])
+    meta = mod.load_metadata(variant, idx)
+    assert meta["IMG_0000"] == {"age": "60", "sex": "female",
+                                "localization": "lower extremity"}
+
+    # canonical input is byte-for-byte the same behaviour as before #82
+    good = tmp / "meta_canonical.csv"
+    with open(good, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["image_id", "age", "sex", "localization"])
+        for i in idx:
+            w.writerow([i, 50, "female", "back"])
+    meta = mod.load_metadata(good, idx)
+    assert meta["IMG_0000"] == {"age": "50", "sex": "female", "localization": "back"}
+
+    # id verification unchanged: aliased headers do not soften a mismatch
+    bad = tmp / "meta_aliased_bad.csv"
+    with open(bad, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["Image_ID", "Age", "gender", "site"])
+        w.writerow(["IMG_0000", 50, "M", "back"])
+        w.writerow(["IMG_9999", 50, "M", "back"])
+    try:
+        mod.load_metadata(bad, idx)
+        raise AssertionError("mismatched metadata must stay a hard error")
+    except SystemExit:
+        pass
+
+
+def test_metadata_excel_bom_and_duplicate_field_columns(tmp_path=None):
+    """An Excel-saved CSV starts with a UTF-8 BOM (the first header would read
+    '\ufeffimage_id'); two columns for one field keep the first non-empty value."""
+    import tempfile
+    tmp = Path(tmp_path) if tmp_path else Path(tempfile.mkdtemp())
+    mod = _load()
+    idx = _index(2)
+    p = tmp / "meta_bom.csv"
+    with open(p, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["image_id", "sex", "gender", "localization"])
+        w.writerow(["IMG_0000", "", "F", "back"])
+        w.writerow(["IMG_0001", "male", "", "face"])
+    meta = mod.load_metadata(p, idx)
+    assert meta["IMG_0000"]["sex"] == "female"
+    assert meta["IMG_0001"]["sex"] == "male"
+
+
 if __name__ == "__main__":
     test_metadata_verification()
     test_system_run_submission_and_validation()
     test_validator_catches_problems()
+    test_metadata_schema_tolerance()
+    test_metadata_excel_bom_and_duplicate_field_columns()
     print("all Level 2 hidden-set tests passed")
