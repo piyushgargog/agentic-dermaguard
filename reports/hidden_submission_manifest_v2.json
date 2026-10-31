@@ -1,0 +1,42 @@
+{
+  "kind": "hidden_submission_manifest",
+  "mode": "level2-system",
+  "created_utc": "2026-10-31T06:34:18Z",
+  "n_images": 200,
+  "elapsed_s": 583.43,
+  "runs": [
+    {
+      "run_dir": "C:/Users/Mahak/Desktop/jai 2026 healthcare/runs/effb0_s42",
+      "checkpoint_sha256": "aecf26e79f36feb8d4d62550d628a3001fb50c1683fb352ccf9d89905c3fcc44"
+    },
+    {
+      "run_dir": "C:/Users/Mahak/Desktop/jai 2026 healthcare/runs/convnext_t_ft",
+      "checkpoint_sha256": "45af1e12404e21ab39b31341dd6f2ba919379bc8bf610eec4a9f215ae76d989e"
+    },
+    {
+      "run_dir": "C:/Users/Mahak/Desktop/jai 2026 healthcare/runs/effb3_s42",
+      "checkpoint_sha256": "9bc2d0fc3608fd3eb8773ca3bd481d767a1bda67ca707dfc0e0591b7b9f356c9"
+    }
+  ],
+  "configs": {
+    "quality_thresholds.json": "39eae9573d0d6efa9fc65a6861d8f8587cbad2aacc314595076f6981b4f4b130",
+    "class_bias.json": "1db77d3c33b945f1b476cef91e0fdc6efd702152570948821cb20761944cb01d",
+    "triage_policy.json": "5109f7f053c52cc707d332a94e8d14d7ae1a0bb9f7bc3e50b5740e68d69f19e2",
+    "conformal.json": "4cf36a997f65ce9dbf4cb6605caed513c414beae2f252463509a4b29de46c966",
+    "safety_policy.json": "99eead961122c53b07da5e1392f7107eae6ad6fe560fe2ffd0a6990ef3b41c15",
+    "lesion_model.json": "eab305c93a59f7dec6396c68a4caad2eac5abf37a3c7983403e85597955a9e44",
+    "context_prior.json": "556aa3d3aab9fbcb747b8e09148f216300894b4d02cfd31c857e48c4db87ec35",
+    "evidence.json": "1e1a677d7262f27966f6513d9e920f21ed6c9632726644d21a4be7d8bfb0573b"
+  },
+  "submission_csv": "C:\\Users\\Mahak\\AppData\\Local\\Temp\\claude\\C--Users-Mahak-Desktop-jai-2026-healthcare\\295dd7bd-73b4-437e-8a2f-fbbc6a022694\\scratchpad\\ens_hidden\\health_submission.csv",
+  "submission_sha256": "4c1b074cffcdada573bf17a19f89c98088e23e4759d06dd00a6a676f11e6650f",
+  "validation_problems": [],
+  "rule": "no supervised retraining on hidden images; predictions are never used as labels",
+  "audit": {
+    "path": "C:\\Users\\Mahak\\AppData\\Local\\Temp\\claude\\C--Users-Mahak-Desktop-jai-2026-healthcare\\295dd7bd-73b4-437e-8a2f-fbbc6a022694\\scratchpad\\ens_hidden\\audit_chain.jsonl",
+    "n": 200,
+    "head": "06e3ab77989ff7e46ab0c04f71cab8389016a09a4c2ff0fa6de571f9dbe7fac0",
+    "merkle_root": "01a2fc66d3bb8dd15266450814cfee39a75b188355841b12d683f93ea7ef2777",
+    "system_sha256": "b2f537c8c22c2c65dbc2b94af7a4b3eb7ed18e444f60a0553d2a5f4adb94c3db"
+  }
+}
