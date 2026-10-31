@@ -18,7 +18,9 @@ from .io import PROJECT_ROOT
 from .labels import CLASSES, HIGH_RISK
 
 HEADER = ["image_id", "prediction", "decision"]
+OFFICIAL_HEADER = ["image_id", "predicted_label", "decision"]  # the organizers' upload format
 DECISIONS = ("AUTO_TRIAGE", "REFER", "RE_IMAGE")
+OFFICIAL_DECISION = {"AUTO-TRIAGE": "AUTO_TRIAGE", "RE-IMAGE": "RE_IMAGE"}  # accepted, read internally
 
 
 def _report17():
@@ -31,8 +33,9 @@ def _report17():
 def parse_submission(text: str) -> tuple[list[dict], list[str]]:
     """Rows and format problems, with the same checks as scripts/12_run_hidden.py --validate."""
     rows = list(csv.reader(io.StringIO(text.lstrip("﻿"))))
-    if not rows or rows[0] != HEADER:
-        return [], [f"header must be exactly {','.join(HEADER)}, got {','.join(rows[0]) if rows else 'an empty file'}"]
+    if not rows or rows[0] not in (HEADER, OFFICIAL_HEADER):
+        return [], [f"header must be exactly {','.join(OFFICIAL_HEADER)} (or {','.join(HEADER)}), "
+                    f"got {','.join(rows[0]) if rows else 'an empty file'}"]
     out, problems = [], []
     for r in rows[1:]:
         if not r:
@@ -42,6 +45,7 @@ def parse_submission(text: str) -> tuple[list[dict], list[str]]:
             continue
         if r[1] not in CLASSES:
             problems.append(f"{r[0]}: prediction {r[1]!r} is not one of the 7 class codes")
+        r[2] = OFFICIAL_DECISION.get(r[2], r[2])
         if r[2] not in DECISIONS:
             problems.append(f"{r[0]}: decision {r[2]!r} is not one of {', '.join(DECISIONS)}")
         out.append({"image_id": r[0], "prediction": r[1], "decision": r[2]})

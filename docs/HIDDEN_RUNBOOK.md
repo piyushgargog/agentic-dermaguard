@@ -4,6 +4,10 @@ Owner: Track D (Vaibhav). Backup person: _fill in tonight_ (must be able to
 run step 3 alone). Backup machine: the AWS server (the demo deploy) if the
 laptop fails; the laptop if AWS fails. Source: issue #60.
 
+**Official upload format** (c-thon.vercel.app/health/L2): file `health_submission.csv`, header
+`image_id,predicted_label,decision`, decision `AUTO-TRIAGE` / `RE-IMAGE` / `REFER`, exactly 200 rows.
+The runner writes exactly that; upload the file as the system produced it. Deadline 31 Oct 11:59 PM IST.
+
 **Hard rules**
 - `data/hidden/` is NEVER committed (it is git-ignored). The submission and
   the manifest are the only artifacts that leave the machine.
@@ -20,7 +24,7 @@ conformal set, uncertainty and stability probe → A3 lesion analysis → A4
 context from the metadata → evidence fusion → A5 safety → A6 coordinator)
 over every image and writes:
 
-- `outputs/hidden/submission.csv` — header exactly
+- `outputs/hidden/health_submission.csv` — header exactly
   `image_id,prediction,decision`; decisions in `AUTO_TRIAGE` / `REFER` /
   `RE_IMAGE` (the coordinator's CSV mapping).
 - `outputs/hidden/case_records.jsonl` — the full SixAgentSystem record per
@@ -102,7 +106,7 @@ and timing. `--expected-count 200` makes the validator require exactly
 **Immediately after — independent re-validation**
 ```bash
 python scripts/12_run_hidden.py --images data/hidden \
-    --validate outputs/hidden/submission.csv --expected-count 200
+    --validate outputs/hidden/health_submission.csv --expected-count 200
 ```
 Checks (issue #60, step 3): header exactly `image_id,prediction,decision`;
 exactly 200 rows; unique ids; id set identical to the image files;
@@ -117,7 +121,7 @@ Piyush if it is not 0. Never hand-edit the CSV.
 ```bash
 python scripts/20_verify_audit.py --chain outputs/hidden/audit_chain.jsonl     --records outputs/hidden/case_records.jsonl --images data/hidden
 ```
-It must print `AUDIT CHAIN INTACT`. Compare `sha256sum outputs/hidden/submission.csv`
+It must print `AUDIT CHAIN INTACT`. Compare `sha256sum outputs/hidden/health_submission.csv`
 with the second operator's (#78); upload only when both match. If it does
 not print INTACT, STOP — do not upload, do not commit the manifest; find
 the first bad entry it names and tell Piyush. For the live demo, the same
@@ -136,7 +140,7 @@ Merkle root. Commit and push `reports/hidden_submission_manifest.json`
 the submitted decisions were fixed before any score came back.
 
 **Upload (when the organizers announce the link; Piyush confirms first)**
-- Upload `outputs/hidden/submission.csv` via the announced link/API.
+- Upload `outputs/hidden/health_submission.csv` via the announced link/API.
 - Save the response (screenshot + any response file) next to the outputs;
   post the confirmation in the team chat and on issue #60.
 - For the demo: open the dashboard's Run summary with the submission CSV
