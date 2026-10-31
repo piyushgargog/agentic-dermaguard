@@ -486,10 +486,12 @@ $("batch-btn").addEventListener("click", async () => {
 
 // ---------- worklist export + summary (issue #83) ----------
 function worklistCsv() {
-  const rows = ["image_id,prediction,decision"];
+  // The organizers' upload format: predicted_label, and AUTO-TRIAGE / RE-IMAGE spelled with a hyphen.
+  const rows = ["image_id,predicted_label,decision"];
+  const official = { AUTO_TRIAGE: "AUTO-TRIAGE", REFER: "REFER", RE_IMAGE: "RE-IMAGE" };
   for (const c of cases) {
     const r = c.result.csv_row;
-    if (r) rows.push(`${r.image_id},${r.prediction},${r.decision}`);
+    if (r) rows.push(`${r.image_id},${r.prediction},${official[r.decision] || r.decision}`);
   }
   return rows.join("\n") + "\n";
 }
@@ -596,7 +598,7 @@ function renderSummary(s, subName, labName) {
   const body = $("s-body");
   body.replaceChildren();
   body.append(agentSection("1", "Format check", s.valid ? "PASS" : "FAIL",
-    s.valid ? el("p", { text: "Header is exactly image_id,prediction,decision; ids are unique; every prediction is one of the 7 class codes and every decision is AUTO_TRIAGE, REFER or RE_IMAGE." })
+    s.valid ? el("p", { text: "Header is exactly image_id,predicted_label,decision; ids are unique; every label is one of the 7 class codes and every decision is AUTO-TRIAGE, REFER or RE-IMAGE." })
       : list(s.problems)));
 
   if (s.labelled) {

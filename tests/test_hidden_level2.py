@@ -87,7 +87,9 @@ def test_system_run_submission_and_validation(tmp_path=None):
 
     paths = mod.write_submission(records, tmp / "out")
     lines = Path(paths["submission"]).read_text().splitlines()
-    assert lines[0] == "image_id,prediction,decision"  # exact header
+    assert lines[0] == "image_id,predicted_label,decision"  # the organizers' exact header
+    assert Path(paths["submission"]).name == "health_submission.csv"
+    assert {ln.split(",")[2] for ln in lines[1:]} <= {"AUTO-TRIAGE", "REFER", "RE-IMAGE"}
     assert len(lines) == 11
     assert mod.validate_submission(paths["submission"], expected_ids=set(idx),
                                    expected_count=10) == []
@@ -108,7 +110,7 @@ def test_validator_catches_problems(tmp_path=None):
     paths = mod.write_submission(records, tmp / "out")
     problems = mod.validate_submission(paths["submission"], expected_ids=set(idx),
                                        expected_count=4)
-    assert any("IMG_0002" in p and "prediction" in p for p in problems), problems
+    assert any("IMG_0002" in p and "predicted_label" in p for p in problems), problems
     # wrong count and wrong id set are also caught
     problems = mod.validate_submission(paths["submission"], expected_ids={"X"},
                                        expected_count=200)
