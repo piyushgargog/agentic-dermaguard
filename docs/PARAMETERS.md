@@ -39,10 +39,14 @@ saturation 0.1, hue 0.02). All **Declared** before training. ImageNet init and n
 | EfficientNet-B0 | 224 | 64 | 15 | 5e-4 | 0.05 | 0 | — | 0.8368 |
 | ConvNeXt-T | 224 | 64 | 10 (lowered before launch) | 2e-4 | 0.05 | 0.1 | — | 0.8661 |
 | EfficientNet-B3 | 300 | 32 | 15 | 5e-4 | 0.05 | 0 | — | 0.8507 |
-| EfficientNet-B4 | 380 | 16 | 12* | 4e-4 | 0.05 | 0.2 | 0.999 | pending |
-| ConvNeXt-S | 288 | 32 | 12* | 1.5e-4 | 0.05 | 0.2 | 0.999 | pending |
+| EfficientNet-B4 | 380 | 16 | 12* | 4e-4 | 0.05 | 0.2 | 0.999 | 0.8584 (not adopted) |
+| ConvNeXt-S | 288 | 32 | 12* | 1.5e-4 | 0.05 | 0.2 | 0.999 | 0.8584 (not adopted) |
 
 \* set from smoke-test timing before launch.
+
+B4 and ConvNeXt-S were tried as extra ensemble members (train only, out-of-fold with the class bias refit per variant) and
+**not adopted**: 3 models + B4 gives accuracy 0.8769 / macro F1 0.8180, 3 + ConvNeXt-S 0.8852 / 0.8354, all five
+0.8841 / 0.8224, against 0.8852 / 0.8471 for the shipped three.
 
 | Parameter | Value | Source |
 |---|---|---|

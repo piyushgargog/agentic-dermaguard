@@ -89,7 +89,7 @@ python scripts/12_run_hidden.py --images data/hidden --metadata <metadata.csv> \
     --system --run runs/effb0_s42 runs/convnext_t_s42 runs/effb3_s42 \
     --limit 10 --out-dir outputs/hidden_smoke
 ```
-Check the smoke `submission.csv` by eye (10 rows, real class codes, sane
+Check the smoke `health_submission.csv` by eye (10 rows, real class codes, sane
 decisions) and note the per-image time it prints — multiply by 200 for the
 full-run estimate.
 
@@ -186,7 +186,7 @@ the submitted decisions were fixed before any score came back.
 - **Slow run / machine trouble** — switch to the backup machine, rerun
   from scratch (the run is idempotent; outputs are overwritten as a set).
   Never merge rows from two partial runs.
-- **Upload link fails** — keep `submission.csv` + manifest + response
+- **Upload link fails** — keep `health_submission.csv` + manifest + response
   evidence; retry per organizers' instructions; the latest valid
   submission is what counts.
 
@@ -265,7 +265,7 @@ only then is the single CSV submitted. Nobody submits on their own.
 - [x] Runbook written (`docs/HIDDEN_RUNBOOK.md`) with the exact commands.
 - [x] Runner supports `--metadata` id verification (both directions).
 - [x] Runner `--system` mode uses `SixAgentSystem` and writes
-      `submission.csv` + full case records + manifest.
+      `health_submission.csv` + full case records + manifest.
 - [x] Validator implements all step-3 checks, runnable standalone.
 - [x] 200-image dry run of the procedure executed and validated (stand-in
       model stages — see section 6 for the exact scope).
@@ -278,3 +278,16 @@ only then is the single CSV submitted. Nobody submits on their own.
       detected at the entry, the next link, and the Merkle root.
 - [ ] 31 Oct 10:00 AM: full run, audit verify (INTACT), manifest
       committed BEFORE upload, upload.
+
+## 9. The hidden run (31 Oct)
+
+Pack `health-hidden.zip` (200 images + `records.csv`, no labels; the leak check found 0 overlaps with train and
+eval) landed at 10:01. The run used main `00d3c9a` and the three train-only checkpoints, after a 10-image smoke test.
+
+- `health_submission.csv` sha256 `4cb5c15a752627018f3b2b1641ed6f9bab800e1d095601545148ad2fb4bc7408`, validation PASS.
+- Decisions: AUTO-TRIAGE 118, REFER 65, RE-IMAGE 17. Metadata coverage: age 198/200, sex 198/200, site 194/200.
+- Audit chain INTACT, Merkle root `b722f61fe52d368b772ed6ef9c58dcbd46bcc7f1c97db725bfa65c83042ca561`; the manifest
+  (`reports/hidden_submission_manifest.json`) was committed before any upload. Timing 3.1 s per image (620.7 s).
+- Per-image evidence for the organizers: `scripts/21_evidence_pack.py`; its index is `reports/hidden_evidence_index.md`.
+- The score is computed by the organizers; we have no hidden labels. Our estimate stays the out-of-fold eval
+  accuracy 0.885 and macro F1 0.847.
