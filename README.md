@@ -15,6 +15,7 @@ every decision is written to a tamper-evident audit chain.
 | Level 1, eval accuracy / macro F1 / macro AUC (1,942 images) | 0.8852 / 0.8471 / 0.9782 | `reports/day1_summary.md` |
 | Level 2, wrong AUTO_TRIAGE without → with the six agents (out-of-fold) | 49 → 22 | `reports/level2_ablation.md` |
 | Level 2, AUTO_TRIAGE accuracy without → with (out-of-fold) | 0.961 → 0.981 | `reports/level2_ablation.md` |
+| Level 2, hidden set scored by the organizers (200 images): accuracy | 0.8450 (169 / 200) | submission `outputs/hidden_v2/health_submission.csv`, manifest `reports/hidden_submission_manifest_v2.json` |
 | End-to-end dry run, 200 label-free eval images (optimistic: eval was used for fitting) | see report | `reports/level2_dryrun_report.md` |
 | Every parameter, its value and whether it is train-fit, OOF-fit or declared | | `docs/PARAMETERS.md` |
 
@@ -96,10 +97,12 @@ python scripts/18_fit_safety.py --probs runs/ens3/val_probs_tta_biascorr.csv `
 Full procedure, timings and the two-operator check: `docs/HIDDEN_RUNBOOK.md`.
 ```powershell
 python scripts/12_run_hidden.py --images data/hidden --metadata <metadata.csv> --system `
-  --run runs/effb0_s42 runs/convnext_t_s42 runs/effb3_s42 --expected-count 200
+  --run runs/effb0_s42 runs/convnext_t_ft runs/effb3_s42 --expected-count 200
 python scripts/20_verify_audit.py --chain outputs/hidden/audit_chain.jsonl `
   --records outputs/hidden/case_records.jsonl --images data/hidden
 ```
+The submitted Level 2 system is the git tag `l2-final-submission` (commit `07a1bcf`): reproduce the submission from that tag, not from `main`, which has since moved on (A3 v2 code and refit configs). `runs/convnext_t_ft` is the fine-tuned ConvNeXt-T, sha256 `45af1e12404e21ab39b31341dd6f2ba919379bc8bf610eec4a9f215ae76d989e` (checkpoints are not in git).
+
 Outputs in `outputs/hidden/`: `health_submission.csv` (`image_id,predicted_label,decision`, decisions `AUTO-TRIAGE` / `REFER` / `RE-IMAGE`, the organizers' upload format), `case_records.jsonl`
 (all six agents per image), `audit_chain.jsonl`, and `manifest.json` (checkpoint and config hashes,
 submission sha256, audit Merkle root). The metadata CSV is normalised first (column aliases, M/F,
